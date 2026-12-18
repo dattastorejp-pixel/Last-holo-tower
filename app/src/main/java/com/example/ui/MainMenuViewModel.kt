@@ -18,6 +18,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.random.Random
 
 enum class BattleOutcome {
@@ -30,6 +33,21 @@ enum class RunEndReason {
   TEN_WINS,
   TEN_LOSSES,
 }
+
+enum class HistoryTab {
+  RECENT,
+  FAVOURITES,
+}
+
+data class MatchHistoryEntry(
+  val id: Long,
+  val dateLabel: String,
+  val towerSlots: List<GameItemEntity?>,
+  val day: Int,
+  val wins: Int,
+  val hearts: Int,
+  val isFavorite: Boolean = false,
+)
 
 data class PlaceholderModalData(
   val title: String,
@@ -92,6 +110,9 @@ data class MainMenuUiState(
   val showBattleOutcomeSelector: Boolean = false,
   val runEndReason: RunEndReason? = null,
   val showCollectionScreen: Boolean = false,
+  val showHistoryScreen: Boolean = false,
+  val historyTab: HistoryTab = HistoryTab.RECENT,
+  val matchHistory: List<MatchHistoryEntry> = emptyList(),
   val collectionTab: CollectionTab = CollectionTab.ITEMS,
   val selectedStarFilter: ItemRarityTier? = null,
   val items: List<GameItemEntity> = emptyList(),
@@ -131,6 +152,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
         activeModeLobby = mode,
         showShopScreen = false,
         showCollectionScreen = false,
+        showHistoryScreen = false,
         activePlaceholder = null,
         selectedItemDetail = null,
         showQuitConfirm = false,
@@ -310,6 +332,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
         battleOutcome = BattleOutcome.NONE,
         showBattleOutcomeSelector = false,
         runEndReason = reason,
+        matchHistory = recordRunToHistory(state.matchHistory, updatedShop),
         activePlaceholder = null,
         selectedItemDetail = null,
       )
@@ -331,6 +354,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
             battleOutcome = BattleOutcome.NONE,
             showBattleOutcomeSelector = false,
             runEndReason = RunEndReason.TEN_WINS,
+            matchHistory = recordRunToHistory(it.matchHistory, shop),
             activePlaceholder = null,
             selectedItemDetail = null,
           )
@@ -343,6 +367,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
             battleOutcome = BattleOutcome.NONE,
             showBattleOutcomeSelector = false,
             runEndReason = RunEndReason.TEN_LOSSES,
+            matchHistory = recordRunToHistory(it.matchHistory, shop),
             activePlaceholder = null,
             selectedItemDetail = null,
           )
@@ -707,6 +732,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
     _uiState.update {
       it.copy(
         showCollectionScreen = true,
+        showHistoryScreen = false,
         activeModeLobby = null,
         showShopScreen = false,
         activePlaceholder = null,
@@ -724,6 +750,82 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
         selectedItemDetail = null,
       )
     }
+  }
+
+  fun openHistory() {
+    _uiState.update {
+      it.copy(
+        showHistoryScreen = true,
+        showCollectionScreen = false,
+        activeModeLobby = null,
+        showShopScreen = false,
+        showBattleScreen = false,
+        runEndReason = null,
+        activePlaceholder = null,
+        selectedItemDetail = null,
+        showQuitConfirm = false,
+      )
+    }
+  }
+
+  fun closeHistory() {
+    _uiState.update {
+      it.copy(
+        showHistoryScreen = false,
+        activePlaceholder = null,
+        selectedItemDetail = null,
+      )
+    }
+  }
+
+  fun selectHistoryTab(tab: HistoryTab) {
+    _uiState.update { it.copy(historyTab = tab) }
+  }
+
+  fun toggleHistoryFavorite(entryId: Long) {
+    _uiState.update { state ->
+      state.copy(
+        matchHistory = state.matchHistory.map { entry ->
+          if (entry.id == entryId) entry.copy(isFavorite = !entry.isFavorite) else entry
+        },
+      )
+    }
+  }
+
+  fun addSampleHistoryPreview() {
+    _uiState.update { state ->
+      val pool = state.items
+      if (pool.isEmpty()) return@update state
+      val nineItems = List(9) { idx -> pool[(idx * 7) % pool.size] }
+      val dateLabel = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+      val previewEntry = MatchHistoryEntry(
+        id = System.nanoTime(),
+        dateLabel = dateLabel,
+        towerSlots = nineItems,
+        day = 14,
+        wins = 10,
+        hearts = 4,
+        isFavorite = false,
+      )
+      state.copy(matchHistory = listOf(previewEntry) + state.matchHistory)
+    }
+  }
+
+  private fun recordRunToHistory(
+    existing: List<MatchHistoryEntry>,
+    shop: ShopUiState,
+  ): List<MatchHistoryEntry> {
+    val dateLabel = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+    val slots = List(9) { idx -> shop.towerSlots.getOrNull(idx) }
+    val entry = MatchHistoryEntry(
+      id = System.nanoTime(),
+      dateLabel = dateLabel,
+      towerSlots = slots,
+      day = shop.day,
+      wins = shop.wins,
+      hearts = shop.hearts,
+    )
+    return listOf(entry) + existing
   }
 
   fun selectCollectionTab(tab: CollectionTab) {
