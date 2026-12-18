@@ -226,13 +226,7 @@ fun ModeLobbyScreen(
             icon = null,
             iconTint = IdolGold,
             testTag = "lobby_start_button",
-            onClick = {
-              viewModel.openPlaceholder(
-                title = "${mode.title} Stage",
-                category = "${uiState.selectedPackIds.size}/8 Packs Ready",
-                description = "Matchmaking and tower combat are placeholders in this main menu preview.",
-              )
-            },
+            onClick = { viewModel.enterShopFromLobby() },
             modifier = Modifier
               .fillMaxWidth()
               .padding(horizontal = 4.dp),

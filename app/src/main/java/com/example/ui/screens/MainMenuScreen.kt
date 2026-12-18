@@ -58,6 +58,32 @@ fun MainMenuScreen(
     return
   }
 
+  val runEnd = uiState.runEndReason
+  if (runEnd != null) {
+    RunSummaryScreen(
+      reason = runEnd,
+      uiState = uiState,
+      viewModel = viewModel,
+    )
+    return
+  }
+
+  if (uiState.showBattleScreen) {
+    BattleScreen(
+      uiState = uiState,
+      viewModel = viewModel,
+    )
+    return
+  }
+
+  if (uiState.showShopScreen) {
+    ShopScreen(
+      uiState = uiState,
+      viewModel = viewModel,
+    )
+    return
+  }
+
   val activeMode = uiState.activeModeLobby
   if (activeMode != null) {
     ModeLobbyScreen(

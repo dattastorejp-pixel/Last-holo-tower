@@ -20,10 +20,51 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.random.Random
 
+enum class BattleOutcome {
+  NONE,
+  VICTORY,
+  DEFEAT,
+}
+
+enum class RunEndReason {
+  TEN_WINS,
+  TEN_LOSSES,
+}
+
 data class PlaceholderModalData(
   val title: String,
   val category: String,
   val description: String,
+)
+
+data class ShopUiState(
+  val mode: MatchMode = MatchMode.RANKED,
+  val day: Int = 1,
+  val wins: Int = 0,
+  val maxWins: Int = 10,
+  val hearts: Int = 10,
+  val maxHearts: Int = 10,
+  val gold: Int = 65,
+  val income: Int = 55,
+  val level: Int = 3,
+  val xp: Int = 12,
+  val maxXp: Int = 60,
+  val towerHp: Int = 1695,
+  val maxTowerHp: Int = 1695,
+  val luckPercent: Int = 1,
+  val rerollCost: Int = 3,
+  val xpCost: Int = 4,
+  val isFrozen: Boolean = false,
+  // 3x3 Tower = 9 slots (row-major 0..8)
+  val towerSlots: List<GameItemEntity?> = List(9) { null },
+  // Bottom bench tray = 6 slots
+  val benchSlots: List<GameItemEntity?> = List(6) { null },
+  // 7 shop shelf offers (top row 4, bottom row 3)
+  val shopOffers: List<GameItemEntity?> = emptyList(),
+  val selectedTowerIndex: Int? = null,
+  val selectedBenchIndex: Int? = null,
+  val luckyCalloutItem: String = "Sora mascot",
+  val statusBanner: String? = null,
 )
 
 data class MainMenuUiState(
@@ -41,6 +82,11 @@ data class MainMenuUiState(
   val rating: Int = 10097,
   val particlesEnabled: Boolean = true,
   val activeModeLobby: MatchMode? = null,
+  val showShopScreen: Boolean = false,
+  val showBattleScreen: Boolean = false,
+  val battleOutcome: BattleOutcome = BattleOutcome.NONE,
+  val showBattleOutcomeSelector: Boolean = false,
+  val runEndReason: RunEndReason? = null,
   val showCollectionScreen: Boolean = false,
   val collectionTab: CollectionTab = CollectionTab.ITEMS,
   val selectedStarFilter: ItemRarityTier? = null,
@@ -49,6 +95,7 @@ data class MainMenuUiState(
   val selectedPackIds: Set<String> = setOf("gen0", "myth", "holox", "advent", "flow_glow"),
   val randomPackCount: Int = 3,
   val selectedPerkPlaceholders: List<Int> = listOf(0, 1, 2, 3),
+  val shopState: ShopUiState = ShopUiState(),
   val activePlaceholder: PlaceholderModalData? = null,
   val showQuitConfirm: Boolean = false,
 )
@@ -78,6 +125,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
     _uiState.update {
       it.copy(
         activeModeLobby = mode,
+        showShopScreen = false,
         showCollectionScreen = false,
         activePlaceholder = null,
         selectedItemDetail = null,
@@ -90,9 +138,487 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
     _uiState.update {
       it.copy(
         activeModeLobby = null,
+        showShopScreen = false,
         activePlaceholder = null,
       )
     }
+  }
+
+  fun enterShopFromLobby() {
+    val state = _uiState.value
+    val mode = state.activeModeLobby ?: MatchMode.CASUAL
+    val pool = filteredItemPool(state.items, state.selectedPackIds)
+    val offers = rollOffers(pool, count = 7)
+    val starterTower = List(9) { idx ->
+      when (idx) {
+        0 -> pool.getOrNull(0)
+        1 -> pool.getOrNull(1)
+        else -> null
+      }
+    }
+    _uiState.update {
+      it.copy(
+        showShopScreen = true,
+        showBattleScreen = false,
+        battleOutcome = BattleOutcome.NONE,
+        showBattleOutcomeSelector = false,
+        runEndReason = null,
+        activePlaceholder = null,
+        selectedItemDetail = null,
+        shopState = ShopUiState(
+          mode = mode,
+          day = 1,
+          gold = 65,
+          income = 55,
+          towerSlots = starterTower,
+          shopOffers = offers,
+          luckyCalloutItem = offers.filterNotNull().maxByOrNull { o -> o.cost }?.name ?: "Hololive Relic",
+          statusBanner = "3x3 Tower ready! Tap any shelf item to buy.",
+        ),
+      )
+    }
+  }
+
+  fun exitShopToLobby() {
+    _uiState.update {
+      it.copy(
+        showShopScreen = false,
+        showBattleScreen = false,
+        battleOutcome = BattleOutcome.NONE,
+        showBattleOutcomeSelector = false,
+        runEndReason = null,
+        activePlaceholder = null,
+        selectedItemDetail = null,
+      )
+    }
+  }
+
+  fun openBattleFromShop() {
+    _uiState.update {
+      it.copy(
+        showBattleScreen = true,
+        battleOutcome = BattleOutcome.NONE,
+        showBattleOutcomeSelector = false,
+        runEndReason = null,
+        activePlaceholder = null,
+        selectedItemDetail = null,
+      )
+    }
+  }
+
+  fun returnToShopFromBattle() {
+    _uiState.update {
+      it.copy(
+        showBattleScreen = false,
+        battleOutcome = BattleOutcome.NONE,
+        showBattleOutcomeSelector = false,
+        activePlaceholder = null,
+        selectedItemDetail = null,
+      )
+    }
+  }
+
+  fun openBattleOutcomeSelector() {
+    _uiState.update {
+      it.copy(
+        showBattleOutcomeSelector = true,
+        activePlaceholder = null,
+        selectedItemDetail = null,
+        showQuitConfirm = false,
+      )
+    }
+  }
+
+  fun selectBattleOutcome(outcome: BattleOutcome) {
+    _uiState.update { state ->
+      val shop = state.shopState
+      val updatedShop = when (outcome) {
+        BattleOutcome.VICTORY -> shop.copy(wins = (shop.wins + 1).coerceAtMost(shop.maxWins))
+        BattleOutcome.DEFEAT -> shop.copy(hearts = (shop.hearts - 1).coerceAtLeast(0))
+        BattleOutcome.NONE -> shop
+      }
+      state.copy(
+        shopState = updatedShop,
+        battleOutcome = outcome,
+        showBattleOutcomeSelector = false,
+      )
+    }
+  }
+
+  fun previewRunEnd(reason: RunEndReason) {
+    _uiState.update { state ->
+      val shop = state.shopState
+      val updatedShop = when (reason) {
+        RunEndReason.TEN_WINS -> shop.copy(wins = shop.maxWins)
+        RunEndReason.TEN_LOSSES -> shop.copy(hearts = 0)
+      }
+      state.copy(
+        shopState = updatedShop,
+        showBattleScreen = false,
+        battleOutcome = BattleOutcome.NONE,
+        showBattleOutcomeSelector = false,
+        runEndReason = reason,
+        activePlaceholder = null,
+        selectedItemDetail = null,
+      )
+    }
+  }
+
+  fun continueAfterBattle() {
+    val shop = _uiState.value.shopState
+    when {
+      shop.wins >= shop.maxWins -> {
+        _uiState.update {
+          it.copy(
+            showBattleScreen = false,
+            battleOutcome = BattleOutcome.NONE,
+            showBattleOutcomeSelector = false,
+            runEndReason = RunEndReason.TEN_WINS,
+            activePlaceholder = null,
+            selectedItemDetail = null,
+          )
+        }
+      }
+      shop.hearts <= 0 -> {
+        _uiState.update {
+          it.copy(
+            showBattleScreen = false,
+            battleOutcome = BattleOutcome.NONE,
+            showBattleOutcomeSelector = false,
+            runEndReason = RunEndReason.TEN_LOSSES,
+            activePlaceholder = null,
+            selectedItemDetail = null,
+          )
+        }
+      }
+      else -> {
+        leaveShopNextDay()
+        _uiState.update {
+          it.copy(
+            showBattleScreen = false,
+            battleOutcome = BattleOutcome.NONE,
+            showBattleOutcomeSelector = false,
+            activePlaceholder = null,
+            selectedItemDetail = null,
+          )
+        }
+      }
+    }
+  }
+
+  fun returnToMainMenuFromRunEnd() {
+    _uiState.update {
+      it.copy(
+        runEndReason = null,
+        showBattleScreen = false,
+        showShopScreen = false,
+        activeModeLobby = null,
+        battleOutcome = BattleOutcome.NONE,
+        showBattleOutcomeSelector = false,
+        activePlaceholder = null,
+        selectedItemDetail = null,
+      )
+    }
+  }
+
+  fun buyShopOffer(offerIndex: Int) {
+    _uiState.update { state ->
+      val shop = state.shopState
+      val item = shop.shopOffers.getOrNull(offerIndex) ?: return@update state
+      if (shop.gold < item.cost) {
+        return@update state.copy(
+          shopState = shop.copy(statusBanner = "Need ${item.cost} Gold to buy ${item.name}."),
+        )
+      }
+      val emptyTowerIdx = shop.towerSlots.indexOfFirst { it == null }
+      val emptyBenchIdx = shop.benchSlots.indexOfFirst { it == null }
+      if (emptyTowerIdx == -1 && emptyBenchIdx == -1) {
+        return@update state.copy(
+          shopState = shop.copy(statusBanner = "3x3 Tower & Bench are full! Sell an item first."),
+        )
+      }
+
+      val nextTower = shop.towerSlots.toMutableList()
+      val nextBench = shop.benchSlots.toMutableList()
+      if (emptyTowerIdx != -1) {
+        nextTower[emptyTowerIdx] = item
+      } else {
+        nextBench[emptyBenchIdx] = item
+      }
+      val nextOffers = shop.shopOffers.toMutableList().apply { this[offerIndex] = null }
+
+      state.copy(
+        shopState = shop.copy(
+          gold = shop.gold - item.cost,
+          towerSlots = nextTower,
+          benchSlots = nextBench,
+          shopOffers = nextOffers,
+          selectedTowerIndex = null,
+          selectedBenchIndex = null,
+          statusBanner = "Placed ${item.name} into ${if (emptyTowerIdx != -1) "Tower slot ${emptyTowerIdx + 1}" else "Bench"}.",
+        ),
+      )
+    }
+  }
+
+  fun tapTowerSlot(slotIndex: Int) {
+    _uiState.update { state ->
+      val shop = state.shopState
+      val selTower = shop.selectedTowerIndex
+      val selBench = shop.selectedBenchIndex
+
+      when {
+        selTower == slotIndex -> {
+          // Second tap on same slot opens item detail if occupied
+          val item = shop.towerSlots[slotIndex]
+          if (item != null) {
+            state.copy(
+              selectedItemDetail = item,
+              shopState = shop.copy(selectedTowerIndex = null, selectedBenchIndex = null),
+            )
+          } else {
+            state.copy(shopState = shop.copy(selectedTowerIndex = null))
+          }
+        }
+        selTower != null -> {
+          val nextTower = shop.towerSlots.toMutableList()
+          val temp = nextTower[selTower]
+          nextTower[selTower] = nextTower[slotIndex]
+          nextTower[slotIndex] = temp
+          state.copy(
+            shopState = shop.copy(
+              towerSlots = nextTower,
+              selectedTowerIndex = null,
+              selectedBenchIndex = null,
+              statusBanner = "Moved item in 3x3 Tower.",
+            ),
+          )
+        }
+        selBench != null -> {
+          val nextTower = shop.towerSlots.toMutableList()
+          val nextBench = shop.benchSlots.toMutableList()
+          val temp = nextBench[selBench]
+          nextBench[selBench] = nextTower[slotIndex]
+          nextTower[slotIndex] = temp
+          state.copy(
+            shopState = shop.copy(
+              towerSlots = nextTower,
+              benchSlots = nextBench,
+              selectedTowerIndex = null,
+              selectedBenchIndex = null,
+              statusBanner = "Swapped Bench & 3x3 Tower slot.",
+            ),
+          )
+        }
+        shop.towerSlots[slotIndex] != null -> {
+          state.copy(
+            shopState = shop.copy(
+              selectedTowerIndex = slotIndex,
+              selectedBenchIndex = null,
+              statusBanner = "Tap another slot to move, or tap again to inspect.",
+            ),
+          )
+        }
+        else -> state
+      }
+    }
+  }
+
+  fun tapBenchSlot(slotIndex: Int) {
+    _uiState.update { state ->
+      val shop = state.shopState
+      val selTower = shop.selectedTowerIndex
+      val selBench = shop.selectedBenchIndex
+
+      when {
+        selBench == slotIndex -> {
+          val item = shop.benchSlots[slotIndex]
+          if (item != null) {
+            state.copy(
+              selectedItemDetail = item,
+              shopState = shop.copy(selectedTowerIndex = null, selectedBenchIndex = null),
+            )
+          } else {
+            state.copy(shopState = shop.copy(selectedBenchIndex = null))
+          }
+        }
+        selBench != null -> {
+          val nextBench = shop.benchSlots.toMutableList()
+          val temp = nextBench[selBench]
+          nextBench[selBench] = nextBench[slotIndex]
+          nextBench[slotIndex] = temp
+          state.copy(
+            shopState = shop.copy(
+              benchSlots = nextBench,
+              selectedTowerIndex = null,
+              selectedBenchIndex = null,
+            ),
+          )
+        }
+        selTower != null -> {
+          val nextTower = shop.towerSlots.toMutableList()
+          val nextBench = shop.benchSlots.toMutableList()
+          val temp = nextTower[selTower]
+          nextTower[selTower] = nextBench[slotIndex]
+          nextBench[slotIndex] = temp
+          state.copy(
+            shopState = shop.copy(
+              towerSlots = nextTower,
+              benchSlots = nextBench,
+              selectedTowerIndex = null,
+              selectedBenchIndex = null,
+            ),
+          )
+        }
+        shop.benchSlots[slotIndex] != null -> {
+          state.copy(
+            shopState = shop.copy(
+              selectedBenchIndex = slotIndex,
+              selectedTowerIndex = null,
+              statusBanner = "Tap a 3x3 Tower slot to equip, or tap again to inspect.",
+            ),
+          )
+        }
+        else -> state
+      }
+    }
+  }
+
+  fun sellSelectedItem() {
+    _uiState.update { state ->
+      val shop = state.shopState
+      val towerIdx = shop.selectedTowerIndex
+      val benchIdx = shop.selectedBenchIndex
+      when {
+        towerIdx != null && shop.towerSlots[towerIdx] != null -> {
+          val item = shop.towerSlots[towerIdx]!!
+          val refund = (item.cost / 2).coerceAtLeast(5)
+          val nextTower = shop.towerSlots.toMutableList().apply { this[towerIdx] = null }
+          state.copy(
+            shopState = shop.copy(
+              gold = shop.gold + refund,
+              towerSlots = nextTower,
+              selectedTowerIndex = null,
+              statusBanner = "Sold ${item.name} for +$refund Gold.",
+            ),
+          )
+        }
+        benchIdx != null && shop.benchSlots[benchIdx] != null -> {
+          val item = shop.benchSlots[benchIdx]!!
+          val refund = (item.cost / 2).coerceAtLeast(5)
+          val nextBench = shop.benchSlots.toMutableList().apply { this[benchIdx] = null }
+          state.copy(
+            shopState = shop.copy(
+              gold = shop.gold + refund,
+              benchSlots = nextBench,
+              selectedBenchIndex = null,
+              statusBanner = "Sold ${item.name} for +$refund Gold.",
+            ),
+          )
+        }
+        else -> state
+      }
+    }
+  }
+
+  fun rerollShop() {
+    _uiState.update { state ->
+      val shop = state.shopState
+      if (shop.gold < shop.rerollCost) {
+        return@update state.copy(
+          shopState = shop.copy(statusBanner = "Need ${shop.rerollCost} Gold to reroll."),
+        )
+      }
+      val pool = filteredItemPool(state.items, state.selectedPackIds)
+      val offers = rollOffers(pool, count = 7)
+      state.copy(
+        shopState = shop.copy(
+          gold = shop.gold - shop.rerollCost,
+          isFrozen = false,
+          shopOffers = offers,
+          luckyCalloutItem = offers.filterNotNull().maxByOrNull { it.cost }?.name ?: "Hololive Relic",
+          statusBanner = "Shop refreshed!",
+        ),
+      )
+    }
+  }
+
+  fun toggleFreezeShop() {
+    _uiState.update { state ->
+      val shop = state.shopState
+      val nextFrozen = !shop.isFrozen
+      state.copy(
+        shopState = shop.copy(
+          isFrozen = nextFrozen,
+          statusBanner = if (nextFrozen) "Shop offers frozen for next day." else "Shop offers unfrozen.",
+        ),
+      )
+    }
+  }
+
+  fun buyShopXp() {
+    _uiState.update { state ->
+      val shop = state.shopState
+      if (shop.gold < shop.xpCost) {
+        return@update state.copy(
+          shopState = shop.copy(statusBanner = "Need ${shop.xpCost} Gold to buy XP."),
+        )
+      }
+      val nextXp = shop.xp + 12
+      val leveledUp = nextXp >= shop.maxXp
+      val newLevel = if (leveledUp) shop.level + 1 else shop.level
+      val remXp = if (leveledUp) nextXp - shop.maxXp else nextXp
+      val newMaxHp = if (leveledUp) shop.maxTowerHp + 350 else shop.maxTowerHp
+
+      state.copy(
+        shopState = shop.copy(
+          gold = shop.gold - shop.xpCost,
+          level = newLevel,
+          xp = remXp,
+          towerHp = newMaxHp,
+          maxTowerHp = newMaxHp,
+          statusBanner = if (leveledUp) "Tower reached Level $newLevel!" else "+12 Tower XP.",
+        ),
+      )
+    }
+  }
+
+  fun leaveShopNextDay() {
+    _uiState.update { state ->
+      val shop = state.shopState
+      val pool = filteredItemPool(state.items, state.selectedPackIds)
+      val nextOffers = if (shop.isFrozen) shop.shopOffers else rollOffers(pool, count = 7)
+      val nextDay = shop.day + 1
+      state.copy(
+        shopState = shop.copy(
+          day = nextDay,
+          gold = shop.gold + shop.income,
+          isFrozen = false,
+          shopOffers = nextOffers,
+          luckyCalloutItem = nextOffers.filterNotNull().maxByOrNull { it.cost }?.name ?: "Hololive Relic",
+          statusBanner = "Day $nextDay arrived! +${shop.income} Income Gold.",
+        ),
+      )
+    }
+  }
+
+  private fun filteredItemPool(all: List<GameItemEntity>, selectedPackIds: Set<String>): List<GameItemEntity> {
+    if (all.isEmpty()) return emptyList()
+    val filtered = if (selectedPackIds.isEmpty()) {
+      all
+    } else {
+      all.filter { item ->
+        item.packId in selectedPackIds ||
+          (item.secondaryPackId != null && item.secondaryPackId in selectedPackIds) ||
+          ("alum" in selectedPackIds && item.isAlumni)
+      }
+    }
+    return filtered.ifEmpty { all }
+  }
+
+  private fun rollOffers(pool: List<GameItemEntity>, count: Int): List<GameItemEntity?> {
+    if (pool.isEmpty()) return List(count) { null }
+    return List(count) { pool.random() }
   }
 
   fun openCollection() {
@@ -100,6 +626,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
       it.copy(
         showCollectionScreen = true,
         activeModeLobby = null,
+        showShopScreen = false,
         activePlaceholder = null,
         selectedItemDetail = null,
         showQuitConfirm = false,
@@ -223,6 +750,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
         activePlaceholder = null,
         selectedItemDetail = null,
         showQuitConfirm = false,
+        showBattleOutcomeSelector = false,
       )
     }
   }

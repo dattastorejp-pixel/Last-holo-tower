@@ -44,10 +44,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.db.GameItemEntity
 import com.example.data.db.ItemDrawableRegistry
+import com.example.ui.BattleOutcome
 import com.example.ui.MainMenuUiState
 import com.example.ui.MainMenuViewModel
 import com.example.ui.PlaceholderModalData
+import com.example.ui.RunEndReason
 import com.example.ui.components.HoloPanelFrame
+import com.example.ui.theme.EmeraldVictory
 import com.example.ui.theme.HoloCyan
 import com.example.ui.theme.HoloCyanBright
 import com.example.ui.theme.HoloIndigoBorder
@@ -94,6 +97,11 @@ fun HoloOverlayHost(
         placeholder != null -> PlaceholderModal(
           data = placeholder,
           onClose = { viewModel.closeOverlays() },
+        )
+        uiState.showBattleOutcomeSelector -> BattleOutcomeSelectorPanel(
+          onSelectOutcome = { outcome -> viewModel.selectBattleOutcome(outcome) },
+          onPreviewRunEnd = { reason -> viewModel.previewRunEnd(reason) },
+          onCancel = { viewModel.closeOverlays() },
         )
         uiState.showQuitConfirm -> QuitConfirmPanel(
           onCancel = { viewModel.closeOverlays() },
@@ -302,6 +310,78 @@ private fun QuitConfirmPanel(
           modifier = Modifier.testTag("confirm_quit_button"),
         ) {
           Text("Quit")
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun BattleOutcomeSelectorPanel(
+  onSelectOutcome: (BattleOutcome) -> Unit,
+  onPreviewRunEnd: (RunEndReason) -> Unit,
+  onCancel: () -> Unit,
+) {
+  HoloPanelFrame(
+    title = "Battle Combat",
+    subtitle = "Placeholder • Combat rules not implemented",
+    onClose = onCancel,
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxSize()
+        .clip(RoundedCornerShape(12.dp))
+        .background(HoloNavySurface)
+        .border(1.dp, HoloCyan.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+        .padding(14.dp),
+      verticalArrangement = Arrangement.Center,
+      horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      Icon(
+        imageVector = Icons.Filled.AutoAwesome,
+        contentDescription = null,
+        tint = HoloCyanBright,
+        modifier = Modifier.size(28.dp),
+      )
+      Spacer(modifier = Modifier.height(6.dp))
+      Text(
+        text = "Combat simulation has not been defined yet. Preview a battle or end-of-run result:",
+        style = MaterialTheme.typography.bodyMedium.copy(color = StarlightWhite),
+        textAlign = TextAlign.Center,
+      )
+      Spacer(modifier = Modifier.height(12.dp))
+      Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Button(
+          onClick = { onSelectOutcome(BattleOutcome.VICTORY) },
+          colors = ButtonDefaults.buttonColors(containerColor = EmeraldVictory, contentColor = HoloMidnight),
+          modifier = Modifier.testTag("preview_victory_button"),
+        ) {
+          Text("Victory (+1)")
+        }
+        Button(
+          onClick = { onSelectOutcome(BattleOutcome.DEFEAT) },
+          colors = ButtonDefaults.buttonColors(containerColor = IdolCrimson, contentColor = StarlightWhite),
+          modifier = Modifier.testTag("preview_defeat_button"),
+        ) {
+          Text("Defeat (-1)")
+        }
+        OutlinedButton(onClick = onCancel) {
+          Text("Cancel")
+        }
+      }
+      Spacer(modifier = Modifier.height(8.dp))
+      Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedButton(
+          onClick = { onPreviewRunEnd(RunEndReason.TEN_WINS) },
+          modifier = Modifier.testTag("preview_ten_wins_button"),
+        ) {
+          Text("10 Wins Screen", color = EmeraldVictory)
+        }
+        OutlinedButton(
+          onClick = { onPreviewRunEnd(RunEndReason.TEN_LOSSES) },
+          modifier = Modifier.testTag("preview_ten_losses_button"),
+        ) {
+          Text("10 Losses Screen", color = IdolCrimson)
         }
       }
     }
