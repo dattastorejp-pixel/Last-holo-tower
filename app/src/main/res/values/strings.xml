@@ -1,0 +1,27 @@
+<resources>
+    <string name="app_name">HoloTower</string>
+    <string name="title_holo">HOLO</string>
+    <string name="title_tower">TOWER</string>
+    <string name="subtitle_edition">STARLIGHT STAGE EDITION</string>
+    <string name="server_label">Server: %1$s</string>
+    <string name="version_label">v0.4.2</string>
+    <string name="menu_collection">Collection</string>
+    <string name="menu_history">History</string>
+    <string name="menu_settings">Settings</string>
+    <string name="menu_quit">Quit</string>
+    <string name="mode_casual">Casual</string>
+    <string name="mode_casual_sub">Free Stage</string>
+    <string name="mode_ranked">Ranked</string>
+    <string name="mode_ranked_sub">Idol Climb</string>
+    <string name="menu_leaderboard">Leaderboard</string>
+    <string name="footer_line_1">A FAN TRIBUTE TO HOLOLIVE PRODUCTION</string>
+    <string name="footer_line_2">STARLIGHT CITADEL • LIVE CONCERT ARENA</string>
+    <string name="rating_format">Rating: %1$d</string>
+    <string name="cd_backdrop">Twilight pixel-art fantasy landscape with floating idol islands and glowing crystal beacon tower</string>
+    <string name="cd_rank_crest">Idol Grandmaster rank crest banner</string>
+    <string name="cd_patch_notes">Patch notes and stage updates</string>
+    <string name="cd_community">Fan club and idol community links</string>
+    <string name="cd_deck_builder">Unit formation and synergy builder</string>
+    <string name="cd_achievements">Achievements and stage badges</string>
+    <string name="cd_close_panel">Close panel</string>
+</resources>

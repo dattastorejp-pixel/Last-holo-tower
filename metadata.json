@@ -1,0 +1,6 @@
+{
+  "name": "HoloTower",
+  "description": "A Hololive-inspired fantasy idol strategy main menu featuring ranked & casual stage banners, oshi crest, talent collection, match history, and leaderboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
