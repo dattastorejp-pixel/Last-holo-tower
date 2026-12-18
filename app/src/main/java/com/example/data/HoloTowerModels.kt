@@ -14,6 +14,20 @@ enum class MatchMode(val title: String) {
   RANKED("Ranked"),
 }
 
+enum class CollectionTab(val title: String) {
+  ITEMS("Items"),
+  PERKS("Perks"),
+  TOWERS("Towers"),
+  TITLES("Titles"),
+}
+
+enum class ItemRarityTier(val stars: Int, val label: String, val color: Color) {
+  ONE_SILVER(1, "★", Color(0xFF94A3B8)),
+  ONE_GOLD(1, "★", Color(0xFFFACC15)),
+  TWO_PURPLE(2, "★★", Color(0xFFC084FC)),
+  THREE_CRIMSON(3, "★★★", Color(0xFFFB7185)),
+}
+
 data class OshiCrestPreset(
   val id: String,
   val handle: String,

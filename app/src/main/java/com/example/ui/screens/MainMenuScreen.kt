@@ -50,6 +50,14 @@ fun MainMenuScreen(
   viewModel: MainMenuViewModel,
   onQuitConfirmed: () -> Unit,
 ) {
+  if (uiState.showCollectionScreen) {
+    CollectionScreen(
+      uiState = uiState,
+      viewModel = viewModel,
+    )
+    return
+  }
+
   val activeMode = uiState.activeModeLobby
   if (activeMode != null) {
     ModeLobbyScreen(
@@ -120,13 +128,7 @@ fun MainMenuScreen(
       // Bottom-left: Crenellated stage-timber menu dock
       StageMenuDock(
         includeLeaderboard = false,
-        onCollection = {
-          viewModel.openPlaceholder(
-            title = "Collection",
-            category = "Idol Codex",
-            description = "Collectible Hololive-inspired unit cards and stage relics will appear here.",
-          )
-        },
+        onCollection = { viewModel.openCollection() },
         onHistory = {
           viewModel.openPlaceholder(
             title = "History",

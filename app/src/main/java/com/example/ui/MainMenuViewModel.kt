@@ -2,7 +2,9 @@ package com.example.ui
 
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
+import com.example.data.CollectionTab
 import com.example.data.HoloPackCatalog
+import com.example.data.ItemRarityTier
 import com.example.data.MatchMode
 import com.example.data.OshiCrestPreset
 import com.example.data.ServerRegion
@@ -33,6 +35,9 @@ data class MainMenuUiState(
   val rating: Int = 10097,
   val particlesEnabled: Boolean = true,
   val activeModeLobby: MatchMode? = null,
+  val showCollectionScreen: Boolean = false,
+  val collectionTab: CollectionTab = CollectionTab.ITEMS,
+  val selectedStarFilter: ItemRarityTier? = null,
   val selectedPackIds: Set<String> = setOf("gen0", "myth", "holox", "advent", "flow_glow"),
   val randomPackCount: Int = 3,
   val selectedPerkPlaceholders: List<Int> = listOf(0, 1, 2, 3),
@@ -49,6 +54,7 @@ class MainMenuViewModel : ViewModel() {
     _uiState.update {
       it.copy(
         activeModeLobby = mode,
+        showCollectionScreen = false,
         activePlaceholder = null,
         showQuitConfirm = false,
       )
@@ -61,6 +67,37 @@ class MainMenuViewModel : ViewModel() {
         activeModeLobby = null,
         activePlaceholder = null,
       )
+    }
+  }
+
+  fun openCollection() {
+    _uiState.update {
+      it.copy(
+        showCollectionScreen = true,
+        activeModeLobby = null,
+        activePlaceholder = null,
+        showQuitConfirm = false,
+      )
+    }
+  }
+
+  fun closeCollection() {
+    _uiState.update {
+      it.copy(
+        showCollectionScreen = false,
+        activePlaceholder = null,
+      )
+    }
+  }
+
+  fun selectCollectionTab(tab: CollectionTab) {
+    _uiState.update { it.copy(collectionTab = tab) }
+  }
+
+  fun toggleStarFilter(tier: ItemRarityTier) {
+    _uiState.update { state ->
+      val next = if (state.selectedStarFilter == tier) null else tier
+      state.copy(selectedStarFilter = next)
     }
   }
 

@@ -9,6 +9,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -1029,3 +1031,67 @@ fun HoloPanelFrame(
     }
   }
 }
+
+@Composable
+fun TimberRivetFrame(
+  modifier: Modifier = Modifier,
+  content: @Composable () -> Unit,
+) {
+  Box(
+    modifier = modifier
+      .shadow(10.dp, RoundedCornerShape(6.dp))
+      .background(Color(0xE8171B26), RoundedCornerShape(6.dp))
+      .border(
+        width = 5.dp,
+        brush = Brush.verticalGradient(listOf(StageWoodLight, StageWoodMid, StageWoodDark)),
+        shape = RoundedCornerShape(6.dp),
+      )
+      .padding(6.dp),
+  ) {
+    content()
+    val rivetModifier = Modifier
+      .size(8.dp)
+      .clip(RoundedCornerShape(2.dp))
+      .background(Color(0xFF94A3B8))
+      .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(2.dp))
+    Box(modifier = rivetModifier.align(Alignment.TopStart))
+    Box(modifier = rivetModifier.align(Alignment.TopEnd))
+    Box(modifier = rivetModifier.align(Alignment.BottomStart))
+    Box(modifier = rivetModifier.align(Alignment.BottomEnd))
+  }
+}
+
+@Composable
+fun TimberScrollbarDivider(scrollState: ScrollState) {
+  Box(
+    modifier = Modifier
+      .width(12.dp)
+      .fillMaxHeight()
+      .background(Color(0xFF2A1C14))
+      .border(1.dp, StageWoodDark),
+    contentAlignment = Alignment.TopCenter,
+  ) {
+    val fraction = if (scrollState.maxValue > 0) {
+      scrollState.value.toFloat() / scrollState.maxValue.toFloat()
+    } else {
+      0f
+    }
+    Column(modifier = Modifier.fillMaxSize().padding(2.dp)) {
+      if (fraction > 0f) {
+        Spacer(modifier = Modifier.weight(fraction.coerceAtLeast(0.01f)))
+      }
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(26.dp)
+          .clip(RoundedCornerShape(3.dp))
+          .background(StageWoodLight)
+          .border(0.8.dp, IdolGold.copy(alpha = 0.5f), RoundedCornerShape(3.dp)),
+      )
+      if (fraction < 1f) {
+        Spacer(modifier = Modifier.weight((1f - fraction).coerceAtLeast(0.01f)))
+      }
+    }
+  }
+}
+
