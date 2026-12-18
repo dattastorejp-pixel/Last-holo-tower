@@ -2,9 +2,23 @@ package com.example.data.db
 
 import androidx.annotation.DrawableRes
 import com.example.R
+import com.example.data.ItemRarityTier
 
 object ItemDrawableRegistry {
+  val YAGOO_GOD_BOSS_ITEM: GameItemEntity = GameItemEntity(
+    id = -1,
+    name = "yagoo_god",
+    drawableKey = "yagoo_god",
+    tags = "Boss",
+    packId = "boss",
+    itemType = "Boss Relic",
+    cost = 0,
+    ability = "Fixed Yagoo Best Girl boss tower item occupying all 9 tower slots.",
+    rarityTierName = ItemRarityTier.THREE_CRIMSON.name,
+  )
+
   private val drawablesByKey: Map<String, Int> = mapOf(
+    "yagoo_god" to R.drawable.yagoo_god,
     "img_sora_mascot_placeholder" to R.drawable.img_sora_mascot_placeholder,
     "img_roboco_mascot_placeholder" to R.drawable.img_roboco_mascot_placeholder,
     "img_suichan_mascot_placeholder" to R.drawable.img_suichan_mascot_placeholder,

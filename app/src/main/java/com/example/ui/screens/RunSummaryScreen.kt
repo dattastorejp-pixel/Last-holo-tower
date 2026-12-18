@@ -267,29 +267,17 @@ fun RunSummaryScreen(
                   borderColor = Color(0xFF9F5A6E),
                   testTag = "run_summary_endless_button",
                   compact = compact,
-                  onClick = {
-                    viewModel.openPlaceholder(
-                      title = "Endless Mode",
-                      category = "Placeholder",
-                      description = "Endless Mode progression has not been defined yet.",
-                    )
-                  },
+                  onClick = { viewModel.enterEndlessModeFromRunEnd() },
                 )
               }
 
               RunSummaryMenuButton(
-                label = "Fight The Oak",
+                label = "Fight Yagoo Best Girl",
                 gradientColors = listOf(Color(0xFF7D532B), Color(0xFF5C3B1E), Color(0xFF3E2612)),
                 borderColor = IdolGold.copy(alpha = 0.7f),
-                testTag = "run_summary_fight_oak_button",
+                testTag = "run_summary_fight_yagoo_button",
                 compact = compact,
-                onClick = {
-                  viewModel.openPlaceholder(
-                    title = "Fight The Oak",
-                    category = "Placeholder",
-                    description = "The Oak boss encounter has not been defined yet.",
-                  )
-                },
+                onClick = { viewModel.openYagooBossBattle() },
               )
 
               RunSummaryMenuButton(

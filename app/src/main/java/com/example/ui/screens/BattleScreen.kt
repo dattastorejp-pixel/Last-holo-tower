@@ -95,6 +95,7 @@ fun BattleScreen(
 
   val shop = uiState.shopState
   val outcome = uiState.battleOutcome
+  val isYagooBoss = uiState.isYagooBossBattle
 
   Box(
     modifier = Modifier
@@ -145,22 +146,22 @@ fun BattleScreen(
             ) {
               Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "Back to Shop",
+                contentDescription = if (isYagooBoss) "Back to Summary" else "Back to Shop",
                 tint = StarlightWhite,
                 modifier = Modifier.size(18.dp),
               )
             }
             Column {
               Text(
-                text = "${shop.mode.title} Mode",
+                text = if (isYagooBoss) "Yagoo Best Girl" else "${shop.mode.title} Mode",
                 style = MaterialTheme.typography.labelLarge.copy(
-                  color = StarlightWhite,
+                  color = if (isYagooBoss) IdolGoldHighlight else StarlightWhite,
                   fontSize = 12.sp,
                   shadow = Shadow(Color.Black, Offset(0f, 1.5f), 3f),
                 ),
               )
               Text(
-                text = "${stringResource(R.string.version_label)} • Level ${shop.level}",
+                text = if (isYagooBoss) "Boss Tower • Level ${shop.level}" else "${stringResource(R.string.version_label)} • Level ${shop.level}",
                 style = MaterialTheme.typography.labelSmall.copy(
                   color = HoloCyanBright,
                   fontSize = 10.sp,
@@ -313,6 +314,7 @@ fun BattleScreen(
               hpText = if (outcome == BattleOutcome.DEFEAT) "0/${shop.maxTowerHp}" else "${shop.towerHp}/${shop.maxTowerHp}",
               isEnemy = false,
               isDefeated = outcome == BattleOutcome.DEFEAT,
+              isDamageMeter = false,
               compact = compact,
               testTag = "battle_player_tower_3x3",
               onTapSlot = { idx ->
@@ -412,20 +414,31 @@ fun BattleScreen(
             }
           }
 
-          // Right Side: Enemy 3x3 Crenellated Tower (Placeholder)
+          // Right Side: Enemy 3x3 Crenellated Tower (Fixed 9x yagoo_god in Yagoo Boss Battle, otherwise placeholder)
+          val enemySlots = if (isYagooBoss) {
+            List(9) { ItemDrawableRegistry.YAGOO_GOD_BOSS_ITEM }
+          } else {
+            List(9) { null }
+          }
           BattleTowerStructure(
-            slots = List(9) { null },
-            hpText = "0",
+            slots = enemySlots,
+            hpText = if (isYagooBoss) "DMG: ${uiState.playerDamageDealtToBoss}" else "0",
             isEnemy = true,
             isDefeated = outcome == BattleOutcome.VICTORY,
+            isDamageMeter = isYagooBoss,
             compact = compact,
             testTag = "battle_enemy_tower_3x3",
-            onTapSlot = {
-              viewModel.openPlaceholder(
-                title = "Enemy Tower Slot",
-                category = "Placeholder",
-                description = "Enemy tower items will appear here once combat is configured.",
-              )
+            onTapSlot = { idx ->
+              val slotItem = enemySlots.getOrNull(idx)
+              if (slotItem != null) {
+                viewModel.openItemDetail(slotItem)
+              } else {
+                viewModel.openPlaceholder(
+                  title = "Enemy Tower Slot",
+                  category = "Placeholder",
+                  description = "Enemy tower items will appear here once combat is configured.",
+                )
+              }
             },
             modifier = Modifier
               .weight(0.34f)
@@ -590,6 +603,7 @@ private fun BattleTowerStructure(
   hpText: String,
   isEnemy: Boolean,
   isDefeated: Boolean,
+  isDamageMeter: Boolean,
   compact: Boolean,
   testTag: String,
   onTapSlot: (Int) -> Unit,
@@ -663,10 +677,14 @@ private fun BattleTowerStructure(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                   ) {
-                    val statBadge = item.damage?.let { "$it" }
-                      ?: item.heal?.let { "+$it" }
-                      ?: item.shield?.let { "S$it" }
-                      ?: "${item.cost}G"
+                    val statBadge = if (item.id < 0) {
+                      "BOSS"
+                    } else {
+                      item.damage?.let { "$it" }
+                        ?: item.heal?.let { "+$it" }
+                        ?: item.shield?.let { "S$it" }
+                        ?: "${item.cost}G"
+                    }
 
                     Box(
                       modifier = Modifier
@@ -734,10 +752,10 @@ private fun BattleTowerStructure(
           .fillMaxSize()
           .clip(RoundedCornerShape(3.dp))
           .background(
-            if (isEnemy || isDefeated) {
-              Brush.horizontalGradient(listOf(Color(0xFF28242A), Color(0xFF1C1920)))
-            } else {
-              Brush.horizontalGradient(listOf(Color(0xFF4ADE80), Color(0xFF5EEAD4)))
+            when {
+              isDamageMeter -> Brush.horizontalGradient(listOf(Color(0xFF7F1D1D), Color(0xFFB91C1C)))
+              isEnemy || isDefeated -> Brush.horizontalGradient(listOf(Color(0xFF28242A), Color(0xFF1C1920)))
+              else -> Brush.horizontalGradient(listOf(Color(0xFF4ADE80), Color(0xFF5EEAD4)))
             },
           ),
         contentAlignment = Alignment.Center,

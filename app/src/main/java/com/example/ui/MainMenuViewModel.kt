@@ -55,6 +55,7 @@ data class ShopUiState(
   val rerollCost: Int = 3,
   val xpCost: Int = 4,
   val isFrozen: Boolean = false,
+  val isEndlessMode: Boolean = false,
   // 3x3 Tower = 9 slots (row-major 0..8)
   val towerSlots: List<GameItemEntity?> = List(9) { null },
   // Bottom bench tray = 6 slots
@@ -84,6 +85,9 @@ data class MainMenuUiState(
   val activeModeLobby: MatchMode? = null,
   val showShopScreen: Boolean = false,
   val showBattleScreen: Boolean = false,
+  val isYagooBossBattle: Boolean = false,
+  val previousRunEndReason: RunEndReason? = null,
+  val playerDamageDealtToBoss: Int = 0,
   val battleOutcome: BattleOutcome = BattleOutcome.NONE,
   val showBattleOutcomeSelector: Boolean = false,
   val runEndReason: RunEndReason? = null,
@@ -160,6 +164,9 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
       it.copy(
         showShopScreen = true,
         showBattleScreen = false,
+        isYagooBossBattle = false,
+        previousRunEndReason = null,
+        playerDamageDealtToBoss = 0,
         battleOutcome = BattleOutcome.NONE,
         showBattleOutcomeSelector = false,
         runEndReason = null,
@@ -184,6 +191,9 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
       it.copy(
         showShopScreen = false,
         showBattleScreen = false,
+        isYagooBossBattle = false,
+        previousRunEndReason = null,
+        playerDamageDealtToBoss = 0,
         battleOutcome = BattleOutcome.NONE,
         showBattleOutcomeSelector = false,
         runEndReason = null,
@@ -197,6 +207,9 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
     _uiState.update {
       it.copy(
         showBattleScreen = true,
+        isYagooBossBattle = false,
+        previousRunEndReason = null,
+        playerDamageDealtToBoss = 0,
         battleOutcome = BattleOutcome.NONE,
         showBattleOutcomeSelector = false,
         runEndReason = null,
@@ -206,15 +219,48 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
-  fun returnToShopFromBattle() {
-    _uiState.update {
-      it.copy(
-        showBattleScreen = false,
+  fun openYagooBossBattle() {
+    _uiState.update { state ->
+      state.copy(
+        previousRunEndReason = state.runEndReason,
+        runEndReason = null,
+        showBattleScreen = true,
+        isYagooBossBattle = true,
+        playerDamageDealtToBoss = 0,
         battleOutcome = BattleOutcome.NONE,
         showBattleOutcomeSelector = false,
         activePlaceholder = null,
         selectedItemDetail = null,
       )
+    }
+  }
+
+  fun returnToShopFromBattle() {
+    _uiState.update { state ->
+      if (state.isYagooBossBattle) {
+        state.copy(
+          showBattleScreen = false,
+          isYagooBossBattle = false,
+          runEndReason = state.previousRunEndReason ?: RunEndReason.TEN_WINS,
+          previousRunEndReason = null,
+          playerDamageDealtToBoss = 0,
+          battleOutcome = BattleOutcome.NONE,
+          showBattleOutcomeSelector = false,
+          activePlaceholder = null,
+          selectedItemDetail = null,
+        )
+      } else {
+        state.copy(
+          showBattleScreen = false,
+          isYagooBossBattle = false,
+          previousRunEndReason = null,
+          playerDamageDealtToBoss = 0,
+          battleOutcome = BattleOutcome.NONE,
+          showBattleOutcomeSelector = false,
+          activePlaceholder = null,
+          selectedItemDetail = null,
+        )
+      }
     }
   }
 
@@ -232,10 +278,16 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
   fun selectBattleOutcome(outcome: BattleOutcome) {
     _uiState.update { state ->
       val shop = state.shopState
-      val updatedShop = when (outcome) {
-        BattleOutcome.VICTORY -> shop.copy(wins = (shop.wins + 1).coerceAtMost(shop.maxWins))
-        BattleOutcome.DEFEAT -> shop.copy(hearts = (shop.hearts - 1).coerceAtLeast(0))
-        BattleOutcome.NONE -> shop
+      val updatedShop = if (state.isYagooBossBattle) {
+        shop
+      } else {
+        when (outcome) {
+          BattleOutcome.VICTORY -> shop.copy(
+            wins = if (shop.isEndlessMode) shop.wins + 1 else (shop.wins + 1).coerceAtMost(shop.maxWins),
+          )
+          BattleOutcome.DEFEAT -> shop.copy(hearts = (shop.hearts - 1).coerceAtLeast(0))
+          BattleOutcome.NONE -> shop
+        }
       }
       state.copy(
         shopState = updatedShop,
@@ -265,9 +317,14 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun continueAfterBattle() {
-    val shop = _uiState.value.shopState
+    val state = _uiState.value
+    if (state.isYagooBossBattle) {
+      returnToShopFromBattle()
+      return
+    }
+    val shop = state.shopState
     when {
-      shop.wins >= shop.maxWins -> {
+      !shop.isEndlessMode && shop.wins >= shop.maxWins -> {
         _uiState.update {
           it.copy(
             showBattleScreen = false,
@@ -306,11 +363,36 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
+  fun enterEndlessModeFromRunEnd() {
+    leaveShopNextDay()
+    _uiState.update { state ->
+      state.copy(
+        runEndReason = null,
+        showShopScreen = true,
+        showBattleScreen = false,
+        isYagooBossBattle = false,
+        previousRunEndReason = null,
+        playerDamageDealtToBoss = 0,
+        battleOutcome = BattleOutcome.NONE,
+        showBattleOutcomeSelector = false,
+        activePlaceholder = null,
+        selectedItemDetail = null,
+        shopState = state.shopState.copy(
+          isEndlessMode = true,
+          statusBanner = "Endless Mode active! Day ${state.shopState.day} shop ready.",
+        ),
+      )
+    }
+  }
+
   fun returnToMainMenuFromRunEnd() {
     _uiState.update {
       it.copy(
         runEndReason = null,
         showBattleScreen = false,
+        isYagooBossBattle = false,
+        previousRunEndReason = null,
+        playerDamageDealtToBoss = 0,
         showShopScreen = false,
         activeModeLobby = null,
         battleOutcome = BattleOutcome.NONE,
