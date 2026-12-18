@@ -1,0 +1,172 @@
+package com.example.data.db
+
+import android.content.Context
+import com.example.data.ItemRarityTier
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
+import java.io.BufferedReader
+import java.io.InputStreamReader
+
+class ItemRepository(
+  private val itemDao: ItemDao,
+  private val context: Context,
+) {
+  val allItems: Flow<List<GameItemEntity>> = itemDao.getAllItems()
+
+  suspend fun ensureSeeded() = withContext(Dispatchers.IO) {
+    if (itemDao.getItemCount() == 0) {
+      val parsed = parseCsvFromAssets(context)
+      if (parsed.isNotEmpty()) {
+        itemDao.insertAll(parsed)
+      }
+    }
+  }
+
+  internal fun parseCsvFromAssets(ctx: Context): List<GameItemEntity> {
+    val csvText = ctx.assets.open("item_list.csv").use { stream ->
+      BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).readText()
+    }
+    return parseCsvText(csvText)
+  }
+
+  companion object {
+    private val alumniTokens = setOf(
+      "Mel", "Rushia", "Coco", "Aqua", "Shion", "Chloe",
+      "Fauna", "Mumei", "Gura", "Amelia", "Ao",
+    )
+
+    fun parseCsvText(rawCsv: String): List<GameItemEntity> {
+      val rows = parseCsvRows(rawCsv.removePrefix("\uFEFF"))
+      if (rows.size <= 1) return emptyList()
+
+      return rows.drop(1).mapIndexedNotNull { index, cols ->
+        if (cols.isEmpty() || cols[0].isBlank()) return@mapIndexedNotNull null
+        val padded = cols + List((17 - cols.size).coerceAtLeast(0)) { "" }
+
+        val name = padded[0].trim()
+        val slug = name.lowercase()
+          .replace(Regex("[^a-z0-9]+"), "_")
+          .trim('_')
+        val tags = padded[13].trim()
+        val itemType = padded[14].trim().ifEmpty { "Mascot" }
+        val cost = padded[15].trim().toIntOrNull() ?: 25
+        val ability = padded[16].replace("\u200B", "").trim()
+
+        val (packId, secondaryPackId) = resolvePackIds(tags, name)
+        val isAlumni = alumniTokens.any { token ->
+          name.contains(token, ignoreCase = true)
+        }
+
+        val rarity = when {
+          cost >= 31 -> ItemRarityTier.THREE_CRIMSON
+          cost >= 28 -> ItemRarityTier.TWO_PURPLE
+          cost >= 25 -> ItemRarityTier.ONE_GOLD
+          else -> ItemRarityTier.ONE_SILVER
+        }
+
+        GameItemEntity(
+          id = index + 1,
+          name = name,
+          drawableKey = "img_${slug}_placeholder",
+          damage = padded[1].trim().toIntOrNull(),
+          cooldown = padded[2].trim().toDoubleOrNull(),
+          charge = padded[3].trim().toIntOrNull(),
+          crit = padded[4].trim().toIntOrNull(),
+          multicast = padded[5].trim().toIntOrNull(),
+          poison = padded[6].trim().toIntOrNull(),
+          burn = padded[7].trim().toIntOrNull(),
+          bleed = padded[8].trim().toIntOrNull(),
+          shock = padded[9].trim().toIntOrNull(),
+          shield = padded[10].trim().toIntOrNull(),
+          heal = padded[11].trim().toIntOrNull(),
+          lifesteal = padded[12].trim().toIntOrNull(),
+          tags = tags,
+          packId = packId,
+          secondaryPackId = secondaryPackId,
+          isAlumni = isAlumni,
+          itemType = itemType,
+          cost = cost,
+          ability = ability,
+          rarityTierName = rarity.name,
+        )
+      }
+    }
+
+    private fun resolvePackIds(tags: String, name: String): Pair<String, String?> {
+      return when (tags) {
+        "JP GEN0" -> "gen0" to null
+        "JP GEN1" -> "gen1" to null
+        "JP GAMERS" -> "gamer" to null
+        "JP GEN2" -> "gen2" to null
+        "JP GEN3" -> "gen3" to null
+        "JP GEN4" -> "gen4" to null
+        "JP GEN5" -> "gen5" to null
+        "JP holoX" -> "holox" to null
+        "ReGLOSS" -> "regions" to null
+        "FLOW GLOW" -> "flow_glow" to null
+        "ASOBI MAWARITAI" -> "asobi_mawari_tai" to null
+        "ID" -> when {
+          name.contains("Risu") || name.contains("Moona") || name.contains("Iofi") -> "area15" to null
+          name.contains("Ollie") || name.contains("Anya") || name.contains("Reine") -> "holoro" to null
+          else -> "holoh3ro" to null
+        }
+        "EN" -> when {
+          name.contains("Calliope") || name.contains("Kiara") || name.contains("Ina") ||
+            name.contains("Gura") || name.contains("Amelia") -> "myth" to null
+          name.contains("IRyS") || name.contains("Fauna") || name.contains("Kronii") ||
+            name.contains("Mumei") || name.contains("Baelz") -> "council" to "promise"
+          name.contains("Shiori") || name.contains("Bijou") || name.contains("Nerissa") ||
+            name.contains("Fuwawa") || name.contains("Mococo") -> "advent" to null
+          else -> "justice" to null
+        }
+        else -> "gen0" to null
+      }
+    }
+
+    private fun parseCsvRows(input: String): List<List<String>> {
+      val result = mutableListOf<List<String>>()
+      var currentRow = mutableListOf<String>()
+      val currentField = StringBuilder()
+      var inQuotes = false
+      var i = 0
+
+      while (i < input.length) {
+        val ch = input[i]
+        when {
+          ch == '"' -> {
+            if (inQuotes && i + 1 < input.length && input[i + 1] == '"') {
+              currentField.append('"')
+              i++
+            } else {
+              inQuotes = !inQuotes
+            }
+          }
+          ch == ',' && !inQuotes -> {
+            currentRow.add(currentField.toString())
+            currentField.setLength(0)
+          }
+          (ch == '\n' || ch == '\r') && !inQuotes -> {
+            if (ch == '\r' && i + 1 < input.length && input[i + 1] == '\n') i++
+            currentRow.add(currentField.toString())
+            currentField.setLength(0)
+            if (currentRow.any { it.isNotBlank() }) {
+              result.add(currentRow)
+            }
+            currentRow = mutableListOf()
+          }
+          else -> currentField.append(ch)
+        }
+        i++
+      }
+
+      if (currentField.isNotEmpty() || currentRow.isNotEmpty()) {
+        currentRow.add(currentField.toString())
+        if (currentRow.any { it.isNotBlank() }) {
+          result.add(currentRow)
+        }
+      }
+      return result
+    }
+  }
+}

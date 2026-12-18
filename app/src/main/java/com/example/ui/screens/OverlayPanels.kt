@@ -1,12 +1,15 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,8 +17,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Star
@@ -30,16 +36,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.db.GameItemEntity
+import com.example.data.db.ItemDrawableRegistry
 import com.example.ui.MainMenuUiState
 import com.example.ui.MainMenuViewModel
 import com.example.ui.PlaceholderModalData
 import com.example.ui.components.HoloPanelFrame
 import com.example.ui.theme.HoloCyan
 import com.example.ui.theme.HoloCyanBright
+import com.example.ui.theme.HoloIndigoBorder
 import com.example.ui.theme.HoloMidnight
+import com.example.ui.theme.HoloNavyElevated
 import com.example.ui.theme.HoloNavySurface
 import com.example.ui.theme.IdolCrimson
 import com.example.ui.theme.IdolGold
@@ -66,13 +79,18 @@ fun HoloOverlayHost(
   ) {
     Box(
       modifier = Modifier
-        .widthIn(max = 480.dp)
+        .widthIn(max = 560.dp)
         .fillMaxWidth()
-        .height(270.dp)
+        .height(310.dp)
         .clickable(enabled = true, onClick = {}),
     ) {
+      val itemDetail = uiState.selectedItemDetail
       val placeholder = uiState.activePlaceholder
       when {
+        itemDetail != null -> ItemDetailModal(
+          item = itemDetail,
+          onClose = { viewModel.closeOverlays() },
+        )
         placeholder != null -> PlaceholderModal(
           data = placeholder,
           onClose = { viewModel.closeOverlays() },
@@ -80,6 +98,116 @@ fun HoloOverlayHost(
         uiState.showQuitConfirm -> QuitConfirmPanel(
           onCancel = { viewModel.closeOverlays() },
           onQuitConfirmed = onQuitConfirmed,
+        )
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ItemDetailModal(
+  item: GameItemEntity,
+  onClose: () -> Unit,
+) {
+  val tier = item.rarityTier
+  val stats = buildList {
+    item.damage?.let { add("DMG $it" to Color(0xFFFB7185)) }
+    item.cooldown?.let { add("CD ${it}s" to HoloCyanBright) }
+    item.charge?.let { add("CHG $it" to IdolGold) }
+    item.crit?.let { add("CRIT $it%" to IdolGold) }
+    item.multicast?.let { add("MULTI x$it" to Color(0xFFC084FC)) }
+    item.poison?.let { add("PSN $it" to Color(0xFF4ADE80)) }
+    item.burn?.let { add("BRN $it" to Color(0xFFFB923C)) }
+    item.bleed?.let { add("BLD $it" to Color(0xFFF43F5E)) }
+    item.shock?.let { add("SHK $it" to Color(0xFFFACC15)) }
+    item.shield?.let { add("SHD $it" to Color(0xFF60A5FA)) }
+    item.heal?.let { add("HEAL $it" to Color(0xFF34D399)) }
+    item.lifesteal?.let { add("LS $it%" to Color(0xFFE879F9)) }
+  }
+
+  HoloPanelFrame(
+    title = item.name,
+    subtitle = "${item.tags} • ${item.itemType} • Cost ${item.cost}G",
+    onClose = onClose,
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxSize()
+        .verticalScroll(rememberScrollState()),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(12.dp))
+          .background(HoloNavySurface)
+          .border(1.dp, tier.color.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+          .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Image(
+          painter = painterResource(id = ItemDrawableRegistry.resIdFor(item.drawableKey)),
+          contentDescription = item.name,
+          contentScale = ContentScale.Crop,
+          modifier = Modifier
+            .size(72.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .border(1.5.dp, tier.color, RoundedCornerShape(10.dp)),
+        )
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Text(
+            text = "${tier.label}  •  ${item.drawableKey}.png",
+            style = MaterialTheme.typography.labelSmall.copy(color = tier.color),
+          )
+          if (stats.isNotEmpty()) {
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              stats.forEach { (label, color) ->
+                Box(
+                  modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(HoloNavyElevated)
+                    .border(1.dp, color.copy(alpha = 0.65f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                  Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(color = color, fontSize = 11.sp),
+                  )
+                }
+              }
+            }
+          } else {
+            Text(
+              text = "Support / Utility Item",
+              style = MaterialTheme.typography.bodyMedium.copy(color = StarlightMuted),
+            )
+          }
+        }
+      }
+
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(12.dp))
+          .background(HoloNavySurface)
+          .border(1.dp, HoloIndigoBorder, RoundedCornerShape(12.dp))
+          .padding(12.dp),
+      ) {
+        Text(
+          text = "Ability",
+          style = MaterialTheme.typography.titleMedium.copy(color = IdolGold),
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+          text = item.ability.ifBlank { "No special trigger effect listed." },
+          style = MaterialTheme.typography.bodyLarge.copy(color = StarlightWhite),
         )
       }
     }

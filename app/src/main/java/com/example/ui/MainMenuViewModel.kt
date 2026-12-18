@@ -1,17 +1,23 @@
 package com.example.ui
 
+import android.app.Application
 import androidx.compose.ui.graphics.Color
-import androidx.lifecycle.ViewModel
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
 import com.example.data.CollectionTab
 import com.example.data.HoloPackCatalog
 import com.example.data.ItemRarityTier
 import com.example.data.MatchMode
 import com.example.data.OshiCrestPreset
 import com.example.data.ServerRegion
+import com.example.data.db.GameItemEntity
+import com.example.data.db.HoloTowerDatabase
+import com.example.data.db.ItemRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlin.random.Random
 
 data class PlaceholderModalData(
@@ -38,6 +44,8 @@ data class MainMenuUiState(
   val showCollectionScreen: Boolean = false,
   val collectionTab: CollectionTab = CollectionTab.ITEMS,
   val selectedStarFilter: ItemRarityTier? = null,
+  val items: List<GameItemEntity> = emptyList(),
+  val selectedItemDetail: GameItemEntity? = null,
   val selectedPackIds: Set<String> = setOf("gen0", "myth", "holox", "advent", "flow_glow"),
   val randomPackCount: Int = 3,
   val selectedPerkPlaceholders: List<Int> = listOf(0, 1, 2, 3),
@@ -45,10 +53,26 @@ data class MainMenuUiState(
   val showQuitConfirm: Boolean = false,
 )
 
-class MainMenuViewModel : ViewModel() {
+class MainMenuViewModel(application: Application) : AndroidViewModel(application) {
+
+  private val repository: ItemRepository = ItemRepository(
+    itemDao = HoloTowerDatabase.getInstance(application).itemDao(),
+    context = application.applicationContext,
+  )
 
   private val _uiState = MutableStateFlow(MainMenuUiState())
   val uiState: StateFlow<MainMenuUiState> = _uiState.asStateFlow()
+
+  init {
+    viewModelScope.launch {
+      repository.ensureSeeded()
+    }
+    viewModelScope.launch {
+      repository.allItems.collect { dbItems ->
+        _uiState.update { it.copy(items = dbItems) }
+      }
+    }
+  }
 
   fun openModeLobby(mode: MatchMode) {
     _uiState.update {
@@ -56,6 +80,7 @@ class MainMenuViewModel : ViewModel() {
         activeModeLobby = mode,
         showCollectionScreen = false,
         activePlaceholder = null,
+        selectedItemDetail = null,
         showQuitConfirm = false,
       )
     }
@@ -76,6 +101,7 @@ class MainMenuViewModel : ViewModel() {
         showCollectionScreen = true,
         activeModeLobby = null,
         activePlaceholder = null,
+        selectedItemDetail = null,
         showQuitConfirm = false,
       )
     }
@@ -86,6 +112,7 @@ class MainMenuViewModel : ViewModel() {
       it.copy(
         showCollectionScreen = false,
         activePlaceholder = null,
+        selectedItemDetail = null,
       )
     }
   }
@@ -98,6 +125,16 @@ class MainMenuViewModel : ViewModel() {
     _uiState.update { state ->
       val next = if (state.selectedStarFilter == tier) null else tier
       state.copy(selectedStarFilter = next)
+    }
+  }
+
+  fun openItemDetail(item: GameItemEntity) {
+    _uiState.update {
+      it.copy(
+        selectedItemDetail = item,
+        activePlaceholder = null,
+        showQuitConfirm = false,
+      )
     }
   }
 
@@ -164,6 +201,7 @@ class MainMenuViewModel : ViewModel() {
           category = category,
           description = description,
         ),
+        selectedItemDetail = null,
         showQuitConfirm = false,
       )
     }
@@ -173,6 +211,7 @@ class MainMenuViewModel : ViewModel() {
     _uiState.update {
       it.copy(
         activePlaceholder = null,
+        selectedItemDetail = null,
         showQuitConfirm = true,
       )
     }
@@ -182,6 +221,7 @@ class MainMenuViewModel : ViewModel() {
     _uiState.update {
       it.copy(
         activePlaceholder = null,
+        selectedItemDetail = null,
         showQuitConfirm = false,
       )
     }

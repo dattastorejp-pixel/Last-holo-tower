@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,14 +26,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.Diamond
-import androidx.compose.material.icons.filled.EmojiEvents
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.MenuBook
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -58,6 +51,8 @@ import com.example.data.CollectionTab
 import com.example.data.HoloPack
 import com.example.data.HoloPackCatalog
 import com.example.data.ItemRarityTier
+import com.example.data.db.GameItemEntity
+import com.example.data.db.ItemDrawableRegistry
 import com.example.ui.MainMenuUiState
 import com.example.ui.MainMenuViewModel
 import com.example.ui.components.StagePlankButton
@@ -65,7 +60,6 @@ import com.example.ui.components.StarlightAtmosphereLayer
 import com.example.ui.components.TimberRivetFrame
 import com.example.ui.components.TimberScrollbarDivider
 import com.example.ui.theme.CinzelFontFamily
-import com.example.ui.theme.HoloCyan
 import com.example.ui.theme.HoloCyanBright
 import com.example.ui.theme.HoloMidnight
 import com.example.ui.theme.IdolGold
@@ -157,14 +151,9 @@ fun CollectionScreen(
       ) {
         when (uiState.collectionTab) {
           CollectionTab.ITEMS -> ItemsCollectionContent(
+            items = uiState.items,
             selectedStarFilter = uiState.selectedStarFilter,
-            onTapItemSlot = { pack, slotIdx, tier ->
-              viewModel.openPlaceholder(
-                title = "${pack.name} Item #${slotIdx + 1}",
-                category = "${tier.stars}-Star Placeholder",
-                description = "Collectible ${pack.name} item details and stats are placeholders in this build.",
-              )
-            },
+            onTapItem = { item -> viewModel.openItemDetail(item) },
           )
 
           CollectionTab.PERKS,
@@ -175,7 +164,7 @@ fun CollectionScreen(
       }
     }
 
-    if (uiState.activePlaceholder != null || uiState.showQuitConfirm) {
+    if (uiState.selectedItemDetail != null || uiState.activePlaceholder != null || uiState.showQuitConfirm) {
       HoloOverlayHost(
         uiState = uiState,
         viewModel = viewModel,
@@ -277,21 +266,11 @@ private fun CollectionTabButton(
 
 @Composable
 private fun ItemsCollectionContent(
+  items: List<GameItemEntity>,
   selectedStarFilter: ItemRarityTier?,
-  onTapItemSlot: (HoloPack, Int, ItemRarityTier) -> Unit,
+  onTapItem: (GameItemEntity) -> Unit,
 ) {
   val scrollState = rememberScrollState()
-  val slotTiers = listOf(
-    ItemRarityTier.ONE_SILVER,
-    ItemRarityTier.ONE_SILVER,
-    ItemRarityTier.ONE_GOLD,
-    ItemRarityTier.ONE_GOLD,
-    ItemRarityTier.TWO_PURPLE,
-    ItemRarityTier.TWO_PURPLE,
-    ItemRarityTier.TWO_PURPLE,
-    ItemRarityTier.THREE_CRIMSON,
-    ItemRarityTier.THREE_CRIMSON,
-  )
 
   Row(modifier = Modifier.fillMaxSize()) {
     Column(
@@ -302,14 +281,22 @@ private fun ItemsCollectionContent(
         .padding(horizontal = 8.dp, vertical = 6.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      HoloPackCatalog.packs.forEachIndexed { packIdx, pack ->
-        PackCollectionRow(
-          pack = pack,
-          packIndex = packIdx,
-          slotTiers = slotTiers,
-          selectedStarFilter = selectedStarFilter,
-          onTapItemSlot = onTapItemSlot,
-        )
+      HoloPackCatalog.packs.forEach { pack ->
+        val packItems = items.filter { item ->
+          val packMatch = when (pack.id) {
+            "alum" -> item.isAlumni
+            else -> item.packId == pack.id || item.secondaryPackId == pack.id
+          }
+          val starMatch = selectedStarFilter == null || item.rarityTier == selectedStarFilter
+          packMatch && starMatch
+        }
+        if (selectedStarFilter == null || packItems.isNotEmpty()) {
+          PackCollectionRow(
+            pack = pack,
+            packItems = packItems,
+            onTapItem = onTapItem,
+          )
+        }
       }
     }
 
@@ -320,15 +307,9 @@ private fun ItemsCollectionContent(
 @Composable
 private fun PackCollectionRow(
   pack: HoloPack,
-  packIndex: Int,
-  slotTiers: List<ItemRarityTier>,
-  selectedStarFilter: ItemRarityTier?,
-  onTapItemSlot: (HoloPack, Int, ItemRarityTier) -> Unit,
+  packItems: List<GameItemEntity>,
+  onTapItem: (GameItemEntity) -> Unit,
 ) {
-  val visibleIndices = slotTiers.indices.filter { idx ->
-    selectedStarFilter == null || slotTiers[idx] == selectedStarFilter
-  }
-
   Row(
     modifier = Modifier
       .fillMaxWidth()
@@ -339,11 +320,11 @@ private fun PackCollectionRow(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    // Left Pack Plaque Badge matching Pack Selection screen style
+    // Left Pack Plaque Badge
     Box(
       modifier = Modifier
         .width(114.dp)
-        .height(44.dp)
+        .height(48.dp)
         .clip(RoundedCornerShape(5.dp))
         .background(
           Brush.verticalGradient(
@@ -376,78 +357,35 @@ private fun PackCollectionRow(
       }
     }
 
-    // Horizontal row of 9 rarity-tiered placeholder item slots
+    // Horizontal row of real Room items with each item's own img_*_placeholder.png
     Row(
-      modifier = Modifier.weight(1f),
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      modifier = Modifier
+        .weight(1f)
+        .horizontalScroll(rememberScrollState()),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      visibleIndices.forEach { slotIdx ->
-        val tier = slotTiers[slotIdx]
-        PlaceholderItemSlot(
-          pack = pack,
-          slotIndex = slotIdx,
-          packIndex = packIndex,
-          tier = tier,
-          onClick = { onTapItemSlot(pack, slotIdx, tier) },
-          modifier = Modifier.weight(1f, fill = false),
-        )
+      packItems.forEach { item ->
+        val tier = item.rarityTier
+        Box(
+          modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .size(50.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .border(1.5.dp, tier.color.copy(alpha = 0.75f), RoundedCornerShape(8.dp))
+            .clickable { onTapItem(item) }
+            .testTag("collection_item_${item.id}"),
+          contentAlignment = Alignment.Center,
+        ) {
+          Image(
+            painter = painterResource(id = ItemDrawableRegistry.resIdFor(item.drawableKey)),
+            contentDescription = item.name,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+          )
+        }
       }
     }
-  }
-}
-
-@Composable
-private fun PlaceholderItemSlot(
-  pack: HoloPack,
-  slotIndex: Int,
-  packIndex: Int,
-  tier: ItemRarityTier,
-  onClick: () -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  val icons = listOf(
-    Icons.Filled.AutoAwesome,
-    Icons.Filled.MenuBook,
-    Icons.Filled.MusicNote,
-    Icons.Filled.Shield,
-    Icons.Filled.Diamond,
-    Icons.Filled.Bolt,
-    Icons.Filled.Star,
-    Icons.Filled.Favorite,
-    Icons.Filled.EmojiEvents,
-  )
-  val icon = icons[(packIndex + slotIndex) % icons.size]
-
-  Box(
-    modifier = modifier
-      .minimumInteractiveComponentSize()
-      .size(48.dp)
-      .clip(RoundedCornerShape(8.dp))
-      .background(
-        Brush.verticalGradient(
-          listOf(tier.color.copy(alpha = 0.16f), Color(0xFF141824)),
-        ),
-      )
-      .border(1.2.dp, tier.color.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
-      .clickable(onClick = onClick)
-      .testTag("collection_item_${pack.id}_$slotIndex"),
-    contentAlignment = Alignment.Center,
-  ) {
-    Icon(
-      imageVector = icon,
-      contentDescription = "${pack.name} placeholder item",
-      tint = tier.color,
-      modifier = Modifier.size(22.dp),
-    )
-    Text(
-      text = tier.label,
-      color = tier.color,
-      fontSize = 7.sp,
-      modifier = Modifier
-        .align(Alignment.BottomCenter)
-        .padding(bottom = 2.dp),
-    )
   }
 }
 
