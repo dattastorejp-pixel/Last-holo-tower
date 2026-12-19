@@ -17,7 +17,8 @@
     <string name="footer_line_1">A FAN TRIBUTE TO HOLOLIVE PRODUCTION</string>
     <string name="footer_line_2">STARLIGHT CITADEL • LIVE CONCERT ARENA</string>
     <string name="rating_format">Rating: %1$d</string>
-    <string name="cd_backdrop">Twilight pixel-art fantasy landscape with floating idol islands and glowing crystal beacon tower</string>
+    <string name="cd_backdrop">Bright sky fantasy landscape with floating islands and a crystal citadel dome</string>
+    <string name="cd_shop_backdrop">Super Expo pastel blue stage boutique with arched left alcove, bunting, curtains, and two starred display shelves</string>
     <string name="cd_rank_crest">Idol Grandmaster rank crest banner</string>
     <string name="cd_patch_notes">Patch notes and stage updates</string>
     <string name="cd_community">Fan club and idol community links</string>

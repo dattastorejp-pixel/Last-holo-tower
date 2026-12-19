@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,30 +13,30 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AcUnit
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DoubleArrow
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -47,8 +48,11 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -56,30 +60,44 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.example.R
+import com.example.data.ItemRarityTier
 import com.example.data.db.GameItemEntity
 import com.example.data.db.ItemDrawableRegistry
 import com.example.ui.MainMenuUiState
 import com.example.ui.MainMenuViewModel
 import com.example.ui.ShopUiState
-import com.example.ui.components.TimberRivetFrame
+import com.example.ui.components.AngelWingGraphic
+import com.example.ui.components.DicePairGraphic
+import com.example.ui.components.EmptySlotStarOutline
+import com.example.ui.components.GoldCoinGraphic
+import com.example.ui.components.GoldPouchBadge
+import com.example.ui.components.GoldSparkleStar
+import com.example.ui.components.GoldTwistedRope
+import com.example.ui.components.SharedTowerColumn
+import com.example.ui.components.TowerSceneLayout
 import com.example.ui.theme.CinzelFontFamily
-import com.example.ui.theme.EmeraldVictory
-import com.example.ui.theme.HoloCyan
 import com.example.ui.theme.HoloCyanBright
-import com.example.ui.theme.HoloMidnight
-import com.example.ui.theme.IdolCrimson
 import com.example.ui.theme.IdolGold
-import com.example.ui.theme.IdolGoldHighlight
-import com.example.ui.theme.SakuraPink
-import com.example.ui.theme.StageWoodDark
-import com.example.ui.theme.StageWoodLight
-import com.example.ui.theme.StageWoodMid
-import com.example.ui.theme.StageWoodPlank
-import com.example.ui.theme.StarlightMuted
 import com.example.ui.theme.StarlightWhite
+
+private val ExpoGoldMid = Color(0xFFE7BD68)
+private val ExpoGoldOutline = Color(0xFF7A4D12)
+private val ExpoSkyRim = Color(0xFF6DA8DF)
+private val ExpoPanelTint = Color(0xFFDFEEFC)
+
+// Source dimensions and normalized shelf landmarks inside img_shop_stage_backdrop.jpg (1344×756, 16:9)
+private const val SHOP_BG_ASPECT = 1344f / 756f
+private const val SHELF_LEFT_NORM = 0.415f
+private const val SHELF_RIGHT_NORM = 0.825f
+private const val TOP_SHELF_DECK_Y_NORM = 0.454f
+private const val TOP_SHELF_FASCIA_Y_NORM = 0.488f
+private const val BOT_SHELF_DECK_Y_NORM = 0.744f
+private const val BOT_SHELF_FASCIA_Y_NORM = 0.780f
 
 @Composable
 fun ShopScreen(
@@ -92,80 +110,347 @@ fun ShopScreen(
 
   val shop = uiState.shopState
 
-  Box(
+  BoxWithConstraints(
     modifier = Modifier
       .fillMaxSize()
-      .background(Color(0xFF1A1412)),
+      .background(Color(0xFFA9D2F0)),
   ) {
-    // Cozy shop atmosphere backdrop
+    val rootW = maxWidth
+    val rootH = maxHeight
+
+    // Compute exact rendered rect of ContentScale.Crop backdrop so offer cards & price pills
+    // stay locked onto the painted shelves across 16:9, 19.5:9, 20:9, and tablet aspect ratios
+    val screenAspect = if (rootH.value > 0f) rootW / rootH else SHOP_BG_ASPECT
+    val renderW: Dp
+    val renderH: Dp
+    val cropOffsetX: Dp
+    val cropOffsetY: Dp
+    if (screenAspect > SHOP_BG_ASPECT) {
+      renderW = rootW
+      renderH = rootW / SHOP_BG_ASPECT
+      cropOffsetX = 0.dp
+      cropOffsetY = (rootH - renderH) / 2f
+    } else {
+      renderH = rootH
+      renderW = rootH * SHOP_BG_ASPECT
+      cropOffsetX = (rootW - renderW) / 2f
+      cropOffsetY = 0.dp
+    }
+
+    fun mapBgX(nx: Float): Dp = cropOffsetX + renderW * nx
+    fun mapBgY(ny: Float): Dp = cropOffsetY + renderH * ny
+
+    // Dedicated Super Expo shop stage artwork shown cleanly (no scrim, no gold divider, no duplicate bunting)
     Image(
-      painter = painterResource(id = R.drawable.img_holo_tower_backdrop_1797588608949),
-      contentDescription = stringResource(R.string.cd_backdrop),
+      painter = painterResource(id = R.drawable.img_shop_stage_backdrop),
+      contentDescription = stringResource(R.string.cd_shop_backdrop),
       contentScale = ContentScale.Crop,
       modifier = Modifier.fillMaxSize(),
     )
 
-    // Warm dark timber shop interior overlay
-    Box(
-      modifier = Modifier
-        .fillMaxSize()
-        .background(
-          Brush.verticalGradient(
-            colors = listOf(
-              Color(0xD91A161A),
-              Color(0xCC241C19),
-              Color(0xE6141115),
-            ),
-          ),
-        ),
+    val shelfLeftX = mapBgX(SHELF_LEFT_NORM)
+    val shelfRightX = mapBgX(SHELF_RIGHT_NORM)
+    val shelfWidth = (shelfRightX - shelfLeftX).coerceAtLeast(180.dp)
+    val topDeckY = mapBgY(TOP_SHELF_DECK_Y_NORM)
+    val topFasciaY = mapBgY(TOP_SHELF_FASCIA_Y_NORM)
+    val botDeckY = mapBgY(BOT_SHELF_DECK_Y_NORM)
+    val botFasciaY = mapBgY(BOT_SHELF_FASCIA_Y_NORM)
+    val compactRoot = TowerSceneLayout.isCompact(rootH)
+
+    // Compute card dimensions proportional to the painted shelf width & vertical gap between shelves
+    val cardSpacing = if (compactRoot) 8.dp else 10.dp
+    val cardWidth = ((shelfWidth - cardSpacing * 3 - 10.dp) / 4f).coerceIn(50.dp, 84.dp)
+    val verticalGapBetweenShelves = (botDeckY - topFasciaY).coerceAtLeast(72.dp)
+    val cardHeight = (verticalGapBetweenShelves * 0.72f).coerceIn(66.dp, 92.dp)
+    val coinPillHeight = if (compactRoot) 19.dp else 21.dp
+
+    // Painted-Shelf Offer Overlay (anchored directly to full-bleed backdrop image coordinates)
+    PaintedShelfOffersRow(
+      offers = shop.shopOffers.take(4),
+      startIndex = 0,
+      isFrozen = shop.isFrozen,
+      compact = compactRoot,
+      cardWidth = cardWidth,
+      cardHeight = cardHeight,
+      cardSpacing = cardSpacing,
+      coinPillHeight = coinPillHeight,
+      shelfLeftX = shelfLeftX,
+      shelfWidth = shelfWidth,
+      deckY = topDeckY,
+      fasciaY = topFasciaY,
+      onBuyOffer = { idx -> viewModel.buyShopOffer(idx) },
+    )
+    PaintedShelfOffersRow(
+      offers = shop.shopOffers.drop(4).take(3),
+      startIndex = 4,
+      isFrozen = shop.isFrozen,
+      compact = compactRoot,
+      cardWidth = cardWidth,
+      cardHeight = cardHeight,
+      cardSpacing = cardSpacing,
+      coinPillHeight = coinPillHeight,
+      shelfLeftX = shelfLeftX,
+      shelfWidth = shelfWidth,
+      deckY = botDeckY,
+      fasciaY = botFasciaY,
+      onBuyOffer = { idx -> viewModel.buyShopOffer(idx) },
     )
 
+    // Safe-area foreground chrome (Header + Shared Tower + Top HUD + Right Controls + Bottom Dock Tray)
     BoxWithConstraints(
       modifier = Modifier
         .fillMaxSize()
-        .windowInsetsPadding(WindowInsets.safeDrawing)
-        .padding(horizontal = 10.dp, vertical = 8.dp),
-    ) {
-      val compact = maxHeight < 420.dp
-
-      Row(
-        modifier = Modifier.fillMaxSize(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        // LEFT COLUMN: Mode/Level header + Perk/Day strip + 3x3 Tower + Parapet & HP Bar
-        LeftThreeByThreeTowerColumn(
-          shop = shop,
-          compact = compact,
-          onBackToLobby = { viewModel.exitShopToLobby() },
-          onTapTowerSlot = { idx -> viewModel.tapTowerSlot(idx) },
-          onTapPerkBadge = {
-            viewModel.openPlaceholder(
-              title = "Tower Perk",
-              category = "Placeholder",
-              description = "Selected Perk slot effect is a placeholder in this build.",
-            )
-          },
-          modifier = Modifier
-            .weight(0.35f)
-            .fillMaxHeight(),
+        .windowInsetsPadding(
+          WindowInsets.safeDrawing
+            .union(WindowInsets.displayCutout)
+            .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
         )
+        .padding(
+          start = TowerSceneLayout.ScreenHorizontalPadding,
+          end = TowerSceneLayout.ScreenHorizontalPadding,
+          top = TowerSceneLayout.ScreenTopPadding,
+          bottom = TowerSceneLayout.ScreenBottomPadding,
+        ),
+    ) {
+      val compact = TowerSceneLayout.isCompact(maxHeight)
+      val headerHeight = TowerSceneLayout.headerHeight(compact)
+      val towerTopOffset = TowerSceneLayout.topOffsetFromContent(compact)
+      val towerPaneWidth = maxWidth * TowerSceneLayout.LeftTowerWidthFraction
+      val towerHeight = (maxHeight - towerTopOffset).coerceAtLeast(0.dp)
+      val rightAreaStart = towerPaneWidth + TowerSceneLayout.DividerGap
+      val rightControlsWidth = if (compact) 114.dp else 132.dp
 
-        // RIGHT COLUMN: Top HUD Bar + Leave Shop + 2 Shop Shelves + Lucky Roll & Controls + Bottom Tray
-        RightShopAreaColumn(
-          shop = shop,
-          compact = compact,
-          onBuyOffer = { idx -> viewModel.buyShopOffer(idx) },
-          onReroll = { viewModel.rerollShop() },
-          onToggleFreeze = { viewModel.toggleFreezeShop() },
-          onBuyXp = { viewModel.buyShopXp() },
-          onLeaveShopNextDay = { viewModel.openBattleFromShop() },
-          onTapBenchSlot = { idx -> viewModel.tapBenchSlot(idx) },
-          onSellSelected = { viewModel.sellSelectedItem() },
+      // LEFT HEADER: Glossy Back Button & Mode Title
+      Row(
+        modifier = Modifier
+          .align(Alignment.TopStart)
+          .width(towerPaneWidth)
+          .height(headerHeight),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Box(
           modifier = Modifier
-            .weight(0.65f)
-            .fillMaxHeight(),
+            .minimumInteractiveComponentSize()
+            .size(if (compact) 34.dp else 38.dp)
+            .shadow(4.dp, RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(10.dp))
+            .background(
+              Brush.verticalGradient(
+                listOf(Color(0xFFCFF0FF), Color(0xFF70BEF5), Color(0xFF4794DA)),
+              ),
+            )
+            .border(1.5.dp, Color(0xFFDFF4FF), RoundedCornerShape(10.dp))
+            .clickable { viewModel.exitShopToLobby() }
+            .testTag("shop_back_button"),
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(
+            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+            contentDescription = "Back to Pack Selection",
+            tint = StarlightWhite,
+            modifier = Modifier.size(18.dp),
+          )
+        }
+
+        Text(
+          text = "${shop.mode.title.uppercase()} • ${stringResource(R.string.version_label)}",
+          style = MaterialTheme.typography.titleMedium.copy(
+            fontFamily = CinzelFontFamily,
+            color = StarlightWhite,
+            fontSize = if (compact) 12.sp else 14.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 0.6.sp,
+            shadow = Shadow(Color(0xD91E3A5F), Offset(0f, 1.5f), 4f),
+          ),
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
         )
       }
+
+      // SHARED TOWER LAYER: exact same size & (x, y) anchor as BattleScreen, framed inside left painted alcove
+      SharedTowerColumn(
+        towerSlots = shop.towerSlots,
+        selectedTowerIndex = shop.selectedTowerIndex,
+        towerHp = shop.towerHp,
+        maxTowerHp = shop.maxTowerHp,
+        towerLevel = shop.level,
+        day = shop.day,
+        compact = compact,
+        onTapTowerSlot = { idx -> viewModel.tapTowerSlot(idx) },
+        onTapPerkBadge = {
+          viewModel.openPlaceholder(
+            title = "Tower Perk",
+            category = "Placeholder",
+            description = "Selected Perk slot effect is a placeholder in this build.",
+          )
+        },
+        modifier = Modifier
+          .align(Alignment.TopStart)
+          .padding(top = towerTopOffset)
+          .width(towerPaneWidth)
+          .height(towerHeight),
+      )
+
+      // TOP-CENTER HUD PILL (Day/Wins/Hearts) + Tier Odds strip sitting over upper wall panel
+      ShopTopHudCluster(
+        shop = shop,
+        compact = compact,
+        modifier = Modifier
+          .align(Alignment.TopStart)
+          .padding(start = rightAreaStart + 6.dp, end = rightControlsWidth + 10.dp),
+      )
+
+      // RIGHT CURTAIN RAIL: Hanging Leave Shop sign + Lucky Roll + Reroll/Freeze/Buy XP pills
+      Column(
+        modifier = Modifier
+          .align(Alignment.TopEnd)
+          .width(rightControlsWidth)
+          .padding(bottom = if (compact) 52.dp else 62.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp),
+      ) {
+        LeaveShopHangingSign(
+          compact = compact,
+          onClick = { viewModel.openBattleFromShop() },
+        )
+
+        val luckyText = "${shop.luckyCalloutItem} boosted!"
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = if (compact) 12.dp else 16.dp),
+          contentAlignment = Alignment.TopCenter,
+        ) {
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .shadow(4.dp, RoundedCornerShape(12.dp))
+              .clip(RoundedCornerShape(12.dp))
+              .background(Brush.verticalGradient(listOf(Color(0xFFFFFBEA), Color(0xFFFDF1B8))))
+              .border(1.8.dp, ExpoGoldMid, RoundedCornerShape(12.dp))
+              .padding(
+                start = 6.dp,
+                end = 6.dp,
+                top = if (compact) 14.dp else 17.dp,
+                bottom = if (compact) 5.dp else 7.dp,
+              ),
+            contentAlignment = Alignment.Center,
+          ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+              Text(
+                text = "LUCKY ROLL!",
+                style = MaterialTheme.typography.labelLarge.copy(
+                  fontFamily = CinzelFontFamily,
+                  color = Color(0xFF78350F),
+                  fontSize = if (compact) 9.5.sp else 11.sp,
+                  fontWeight = FontWeight.ExtraBold,
+                ),
+                maxLines = 1,
+              )
+              Spacer(modifier = Modifier.height(1.dp))
+              Text(
+                text = luckyText,
+                style = MaterialTheme.typography.labelSmall.copy(
+                  color = Color(0xFF92400E),
+                  fontSize = if (compact) 7.5.sp else 8.5.sp,
+                  fontWeight = FontWeight.Bold,
+                ),
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+
+          DicePairGraphic(
+            modifier = Modifier
+              .offset(y = if (compact) (-14).dp else (-17).dp)
+              .size(width = if (compact) 36.dp else 42.dp, height = if (compact) 26.dp else 30.dp)
+              .zIndex(2f),
+          )
+        }
+
+        if (shop.statusBanner != null) {
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(8.dp))
+              .background(Color(0xE61E3A5F))
+              .border(1.dp, ExpoGoldMid.copy(alpha = 0.85f), RoundedCornerShape(8.dp))
+              .padding(horizontal = 6.dp, vertical = 2.dp),
+            contentAlignment = Alignment.Center,
+          ) {
+            Text(
+              text = shop.statusBanner,
+              style = MaterialTheme.typography.labelSmall.copy(
+                color = Color(0xFFFFF8D6),
+                fontSize = 8.sp,
+                fontWeight = FontWeight.Bold,
+              ),
+              textAlign = TextAlign.Center,
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+
+        Column(
+          modifier = Modifier.fillMaxWidth(),
+          verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
+        ) {
+          ExpoActionPill(
+            text = "REROLL (${shop.rerollCost}G)",
+            icon = Icons.Filled.Refresh,
+            topColor = Color(0xFFFFF5BA),
+            midColor = Color(0xFFF3C653),
+            botColor = Color(0xFFD69E2E),
+            borderColor = ExpoGoldOutline,
+            contentColor = Color(0xFF4B2E06),
+            compact = compact,
+            testTag = "shop_reroll_button",
+            onClick = { viewModel.rerollShop() },
+          )
+          ExpoActionPill(
+            text = if (shop.isFrozen) "FROZEN" else "FREEZE",
+            icon = Icons.Filled.AcUnit,
+            topColor = if (shop.isFrozen) Color(0xFFE0F7FF) else Color(0xFFD9F1FF),
+            midColor = if (shop.isFrozen) Color(0xFF56C2F6) else Color(0xFF83C9F4),
+            botColor = if (shop.isFrozen) Color(0xFF0284C7) else Color(0xFF4E9AD6),
+            borderColor = if (shop.isFrozen) Color(0xFF0369A1) else Color(0xFF2B679B),
+            contentColor = Color.White,
+            isActiveFrost = shop.isFrozen,
+            compact = compact,
+            testTag = "shop_freeze_button",
+            onClick = { viewModel.toggleFreezeShop() },
+          )
+          ExpoActionPill(
+            text = "BUY XP (${shop.xpCost}G)",
+            icon = Icons.Filled.DoubleArrow,
+            topColor = Color(0xFFFFD6E5),
+            midColor = Color(0xFFF58FB3),
+            botColor = Color(0xFFDE5B8D),
+            borderColor = Color(0xFF9F1239),
+            contentColor = Color.White,
+            rotateIconUp = true,
+            compact = compact,
+            testTag = "shop_xp_button",
+            onClick = { viewModel.buyShopXp() },
+          )
+        }
+      }
+
+      // BOTTOM DOCK TRAY grounded cleanly along the painted wooden stage floor
+      ShopBottomDockTray(
+        shop = shop,
+        compact = compact,
+        onTapBenchSlot = { idx -> viewModel.tapBenchSlot(idx) },
+        onSellSelected = { viewModel.sellSelectedItem() },
+        modifier = Modifier
+          .align(Alignment.BottomStart)
+          .fillMaxWidth()
+          .padding(start = rightAreaStart, bottom = 3.dp),
+      )
 
       if (uiState.selectedItemDetail != null || uiState.activePlaceholder != null || uiState.showQuitConfirm) {
         HoloOverlayHost(
@@ -179,523 +464,386 @@ fun ShopScreen(
 }
 
 @Composable
-private fun LeftThreeByThreeTowerColumn(
+private fun PaintedShelfOffersRow(
+  offers: List<GameItemEntity?>,
+  startIndex: Int,
+  isFrozen: Boolean,
+  compact: Boolean,
+  cardWidth: Dp,
+  cardHeight: Dp,
+  cardSpacing: Dp,
+  coinPillHeight: Dp,
+  shelfLeftX: Dp,
+  shelfWidth: Dp,
+  deckY: Dp,
+  fasciaY: Dp,
+  onBuyOffer: (Int) -> Unit,
+) {
+  // Cards standing directly on top of the painted white shelf deck
+  Row(
+    modifier = Modifier
+      .offset(x = shelfLeftX, y = (deckY - cardHeight).coerceAtLeast(0.dp))
+      .width(shelfWidth)
+      .height(cardHeight)
+      .zIndex(1f),
+    horizontalArrangement = Arrangement.spacedBy(cardSpacing, Alignment.CenterHorizontally),
+    verticalAlignment = Alignment.Bottom,
+  ) {
+    offers.forEachIndexed { localIdx, item ->
+      val offerIdx = startIndex + localIdx
+      Box(
+        modifier = Modifier.width(cardWidth),
+        contentAlignment = Alignment.BottomCenter,
+      ) {
+        if (item != null) {
+          // Soft contact shadow directly under card to seat it on the painted shelf deck
+          Box(
+            modifier = Modifier
+              .fillMaxWidth(0.88f)
+              .height(4.dp)
+              .align(Alignment.BottomCenter)
+              .offset(y = 2.dp)
+              .background(
+                Brush.radialGradient(
+                  listOf(Color(0x661E3A5F), Color.Transparent),
+                ),
+              ),
+          )
+          ExpoShopOfferCard(
+            item = item,
+            isFrozen = isFrozen,
+            compact = compact,
+            testTag = "shop_offer_$offerIdx",
+            onClick = { onBuyOffer(offerIdx) },
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(cardHeight),
+          )
+        } else {
+          Spacer(modifier = Modifier.height(cardHeight))
+        }
+      }
+    }
+  }
+
+  // Gold coin price pills centered directly over the painted blue-and-gold starred shelf fascia
+  Row(
+    modifier = Modifier
+      .offset(x = shelfLeftX, y = fasciaY - coinPillHeight / 2f)
+      .width(shelfWidth)
+      .height(coinPillHeight)
+      .zIndex(2f),
+    horizontalArrangement = Arrangement.spacedBy(cardSpacing, Alignment.CenterHorizontally),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    offers.forEach { item ->
+      Box(
+        modifier = Modifier.width(cardWidth),
+        contentAlignment = Alignment.Center,
+      ) {
+        if (item != null) {
+          Row(
+            modifier = Modifier
+              .height(coinPillHeight)
+              .shadow(3.dp, RoundedCornerShape(50))
+              .clip(RoundedCornerShape(50))
+              .background(Brush.verticalGradient(listOf(Color(0xFFFFFBEB), Color(0xFFF6D98B))))
+              .border(1.2.dp, ExpoGoldOutline, RoundedCornerShape(50))
+              .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+          ) {
+            GoldCoinGraphic(modifier = Modifier.size(if (compact) 11.dp else 13.dp))
+            Text(
+              text = "${item.cost}G",
+              color = Color(0xFF5A370B),
+              fontSize = if (compact) 9.sp else 10.sp,
+              fontWeight = FontWeight.ExtraBold,
+              maxLines = 1,
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun ShopTopHudCluster(
   shop: ShopUiState,
   compact: Boolean,
-  onBackToLobby: () -> Unit,
-  onTapTowerSlot: (Int) -> Unit,
-  onTapPerkBadge: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   Column(
     modifier = modifier,
-    verticalArrangement = Arrangement.spacedBy(6.dp),
+    verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 4.dp),
+    horizontalAlignment = Alignment.Start,
   ) {
-    // Top-left Mode / Version / Back + Level
     Row(
-      modifier = Modifier.fillMaxWidth(),
+      modifier = Modifier
+        .shadow(4.dp, RoundedCornerShape(12.dp))
+        .clip(RoundedCornerShape(12.dp))
+        .background(Brush.verticalGradient(listOf(Color.White, ExpoPanelTint)))
+        .border(1.5.dp, ExpoSkyRim, RoundedCornerShape(12.dp))
+        .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = if (compact) 3.dp else 5.dp),
+      horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+          .clip(RoundedCornerShape(6.dp))
+          .background(Color.White)
+          .border(1.dp, Color(0xFFED9BB5), RoundedCornerShape(6.dp)),
       ) {
         Box(
           modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .size(36.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(StageWoodDark)
-            .border(1.dp, IdolGold.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
-            .clickable(onClick = onBackToLobby)
-            .testTag("shop_back_button"),
-          contentAlignment = Alignment.Center,
+            .background(Brush.horizontalGradient(listOf(Color(0xFFF9A8C4), Color(0xFFF4729A))))
+            .padding(horizontal = 6.dp, vertical = 1.dp),
         ) {
-          Icon(
-            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-            contentDescription = "Back to Pack Selection",
-            tint = StarlightWhite,
-            modifier = Modifier.size(18.dp),
+          Text(
+            text = "Day",
+            color = Color.White,
+            fontSize = if (compact) 7.sp else 8.sp,
+            fontWeight = FontWeight.ExtraBold,
+            lineHeight = 9.sp,
           )
         }
-        Column {
-          Text(
-            text = shop.mode.title,
-            style = MaterialTheme.typography.labelLarge.copy(color = IdolGoldHighlight, fontSize = 12.sp),
-          )
-          Text(
-            text = stringResource(R.string.version_label),
-            style = MaterialTheme.typography.labelSmall.copy(color = StarlightMuted, fontSize = 10.sp),
-          )
-        }
+        Text(
+          text = "${shop.day}",
+          color = Color(0xFF1E293B),
+          fontSize = if (compact) 11.sp else 12.sp,
+          fontWeight = FontWeight.ExtraBold,
+          modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+          lineHeight = 13.sp,
+        )
       }
 
-      Text(
-        text = "Level: ${shop.level}",
-        style = MaterialTheme.typography.titleMedium.copy(
-          fontFamily = CinzelFontFamily,
-          color = StarlightWhite,
-          fontSize = 15.sp,
-          shadow = Shadow(Color.Black, Offset(0f, 2f), 4f),
-        ),
+      HudStatItem(
+        icon = Icons.Filled.EmojiEvents,
+        tint = IdolGold,
+        label = "Wins:",
+        value = "${shop.wins}/${shop.maxWins}",
+        compact = compact,
+      )
+      HudStatItem(
+        icon = Icons.Filled.Favorite,
+        tint = Color(0xFFEC487A),
+        label = "Hearts:",
+        value = "${shop.hearts}/${shop.maxHearts}",
+        compact = compact,
       )
     }
 
-    // Middle: Side Perk/Day badges + 3x3 Wooden Tower Grid
     Row(
       modifier = Modifier
-        .weight(1f)
-        .fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
+        .shadow(2.dp, RoundedCornerShape(50))
+        .clip(RoundedCornerShape(50))
+        .background(Brush.verticalGradient(listOf(Color(0xF5FFFFFF), Color(0xE8EAF3FF))))
+        .border(1.2.dp, ExpoGoldMid, RoundedCornerShape(50))
+        .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = if (compact) 2.dp else 3.dp),
+      horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
+      verticalAlignment = Alignment.CenterVertically,
     ) {
-      // Side Perk & Day column
-      Column(
-        modifier = Modifier.width(38.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        Column(
-          horizontalAlignment = Alignment.CenterHorizontally,
-          modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .clickable(onClick = onTapPerkBadge),
-        ) {
-          Text("Perk", style = MaterialTheme.typography.labelSmall.copy(color = StarlightWhite, fontSize = 9.sp))
-          Spacer(modifier = Modifier.height(2.dp))
-          Box(
-            modifier = Modifier
-              .size(32.dp)
-              .clip(RoundedCornerShape(6.dp))
-              .background(Color(0xFF1F273B))
-              .border(1.2.dp, HoloCyan, RoundedCornerShape(6.dp)),
-            contentAlignment = Alignment.Center,
-          ) {
-            Icon(Icons.Filled.AutoAwesome, contentDescription = "Perk", tint = HoloCyanBright, modifier = Modifier.size(16.dp))
-          }
-        }
-
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-          Text("Day ${shop.day}", style = MaterialTheme.typography.labelSmall.copy(color = IdolGold, fontSize = 9.sp))
-          Spacer(modifier = Modifier.height(2.dp))
-          Box(
-            modifier = Modifier
-              .size(32.dp)
-              .clip(RoundedCornerShape(6.dp))
-              .background(Color(0xFF1A2A24))
-              .border(1.2.dp, EmeraldVictory, RoundedCornerShape(6.dp)),
-            contentAlignment = Alignment.Center,
-          ) {
-            Icon(Icons.Filled.WbSunny, contentDescription = null, tint = IdolGold, modifier = Modifier.size(16.dp))
-          }
-        }
-      }
-
-      // 3x3 Tower Frame + Base Parapet + HP Bar
-      Column(
-        modifier = Modifier
-          .weight(1f)
-          .fillMaxHeight(),
-      ) {
-        TimberRivetFrame(
-          modifier = Modifier
-            .weight(1f)
-            .fillMaxWidth()
-            .testTag("tower_3x3_grid"),
-        ) {
-          Column(
-            modifier = Modifier
-              .fillMaxSize()
-              .background(Color(0xCC221B17))
-              .padding(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            for (row in 0 until 3) {
-              Row(
-                modifier = Modifier
-                  .weight(1f)
-                  .fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-              ) {
-                for (col in 0 until 3) {
-                  val slotIdx = row * 3 + col
-                  val item = shop.towerSlots.getOrNull(slotIdx)
-                  val isSelected = shop.selectedTowerIndex == slotIdx
-                  TowerGridSlot(
-                    item = item,
-                    selected = isSelected,
-                    compact = compact,
-                    testTag = "tower_slot_${row}_$col",
-                    onClick = { onTapTowerSlot(slotIdx) },
-                    modifier = Modifier
-                      .weight(1f)
-                      .fillMaxHeight(),
-                  )
-                }
-              }
-            }
-          }
-        }
-
-        // Wooden tower base planks
-        Box(
-          modifier = Modifier
-            .fillMaxWidth()
-            .height(14.dp)
-            .background(
-              Brush.verticalGradient(listOf(StageWoodPlank, StageWoodMid, StageWoodDark)),
-              shape = RoundedCornerShape(bottomStart = 2.dp, bottomEnd = 2.dp),
-            )
-            .border(1.dp, StageWoodDark),
-        )
-
-        Spacer(modifier = Modifier.height(3.dp))
-
-        // Tower HP bar inside timber-and-rivet frame
-        Box(
-          modifier = Modifier
-            .fillMaxWidth()
-            .height(34.dp)
-            .clip(RoundedCornerShape(5.dp))
-            .background(StageWoodDark)
-            .border(2.5.dp, StageWoodLight, RoundedCornerShape(5.dp))
-            .padding(3.dp),
-          contentAlignment = Alignment.Center,
-        ) {
-          Box(
-            modifier = Modifier
-              .fillMaxSize()
-              .clip(RoundedCornerShape(3.dp))
-              .background(
-                Brush.horizontalGradient(listOf(Color(0xFF4ADE80), Color(0xFF5EEAD4))),
-              ),
-            contentAlignment = Alignment.Center,
-          ) {
-            Text(
-              text = "${shop.towerHp}/${shop.maxTowerHp}",
-              style = MaterialTheme.typography.titleMedium.copy(
-                fontFamily = CinzelFontFamily,
-                color = StarlightWhite,
-                fontSize = 14.sp,
-                shadow = Shadow(Color.Black, Offset(0f, 1.5f), 3f),
-              ),
-            )
-          }
-        }
-      }
+      Text("54% Common", color = Color(0xFF475569), fontSize = if (compact) 8.sp else 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+      Text("•", color = Color(0xFF94A3B8), fontSize = 8.sp)
+      Text("35% Rare", color = Color(0xFF0284C7), fontSize = if (compact) 8.sp else 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+      Text("•", color = Color(0xFF94A3B8), fontSize = 8.sp)
+      Text("10% Epic", color = Color(0xFF9333EA), fontSize = if (compact) 8.sp else 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+      Text("•", color = Color(0xFF94A3B8), fontSize = 8.sp)
+      Text("1% Legend", color = Color(0xFFC26A0A), fontSize = if (compact) 8.sp else 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
   }
 }
 
 @Composable
-private fun TowerGridSlot(
-  item: GameItemEntity?,
-  selected: Boolean,
+private fun LeaveShopHangingSign(
   compact: Boolean,
-  testTag: String,
   onClick: () -> Unit,
-  modifier: Modifier = Modifier,
 ) {
-  val borderColor = when {
-    selected -> HoloCyanBright
-    item != null -> item.rarityTier.color.copy(alpha = 0.85f)
-    else -> Color(0xFF4D3E35)
-  }
-
-  Box(
-    modifier = modifier
+  Column(
+    horizontalAlignment = Alignment.CenterHorizontally,
+    modifier = Modifier
       .minimumInteractiveComponentSize()
-      .clip(RoundedCornerShape(5.dp))
-      .background(if (selected) Color(0xFF28354D) else Color(0xFF1A1615))
-      .border(width = if (selected) 2.dp else 1.2.dp, color = borderColor, shape = RoundedCornerShape(5.dp))
       .clickable(onClick = onClick)
-      .padding(3.dp)
-      .testTag(testTag),
-    contentAlignment = Alignment.Center,
+      .testTag("leave_shop_button"),
   ) {
-    if (item != null) {
-      Column(
-        modifier = Modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+    Row(
+      modifier = Modifier.width(if (compact) 64.dp else 78.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      GoldTwistedRope(modifier = Modifier.size(width = 3.dp, height = if (compact) 7.dp else 9.dp))
+      GoldTwistedRope(modifier = Modifier.size(width = 3.dp, height = if (compact) 7.dp else 9.dp))
+    }
+    Box(contentAlignment = Alignment.Center) {
+      Box(
+        modifier = Modifier
+          .shadow(5.dp, RoundedCornerShape(12.dp))
+          .clip(RoundedCornerShape(12.dp))
+          .background(
+            Brush.verticalGradient(
+              listOf(Color(0xFFFFEFF5), Color(0xFFFBBAD0), Color(0xFFF28AAE)),
+            ),
+          )
+          .border(1.8.dp, ExpoGoldMid, RoundedCornerShape(12.dp))
+          .padding(
+            horizontal = if (compact) 11.dp else 15.dp,
+            vertical = if (compact) 4.dp else 5.dp,
+          ),
+        contentAlignment = Alignment.Center,
       ) {
-        val statBadge = item.damage?.let { "$it" }
-          ?: item.heal?.let { "+$it" }
-          ?: item.shield?.let { "S$it" }
-          ?: "${item.cost}G"
-
-        Box(
-          modifier = Modifier
-            .clip(RoundedCornerShape(3.dp))
-            .background(IdolCrimson.copy(alpha = 0.9f))
-            .padding(horizontal = 5.dp, vertical = 1.dp),
-        ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
           Text(
-            text = statBadge,
-            color = StarlightWhite,
-            fontSize = if (compact) 8.sp else 9.sp,
-            fontWeight = FontWeight.Bold,
+            text = "LEAVE SHOP",
+            style = MaterialTheme.typography.titleMedium.copy(
+              fontFamily = CinzelFontFamily,
+              color = Color(0xFF7D2445),
+              fontSize = if (compact) 9.5.sp else 11.sp,
+              fontWeight = FontWeight.ExtraBold,
+              letterSpacing = 0.4.sp,
+            ),
+            maxLines = 1,
+          )
+          Text(
+            text = "♪ Next Day ♪",
+            style = MaterialTheme.typography.labelSmall.copy(
+              color = Color(0xFF9F1239),
+              fontSize = if (compact) 7.5.sp else 8.5.sp,
+              fontWeight = FontWeight.Bold,
+            ),
+            maxLines = 1,
           )
         }
-        Spacer(modifier = Modifier.height(2.dp))
-        Image(
-          painter = painterResource(id = ItemDrawableRegistry.resIdFor(item.drawableKey)),
-          contentDescription = item.name,
-          contentScale = ContentScale.Fit,
-          modifier = Modifier
-            .weight(1f)
-            .aspectRatio(1f)
-            .clip(RoundedCornerShape(4.dp)),
-        )
       }
+
+      AngelWingGraphic(
+        flipHorizontal = false,
+        modifier = Modifier
+          .align(Alignment.CenterStart)
+          .offset(x = (-10).dp)
+          .size(width = if (compact) 18.dp else 22.dp, height = if (compact) 14.dp else 17.dp)
+          .zIndex(2f),
+      )
+      AngelWingGraphic(
+        flipHorizontal = true,
+        modifier = Modifier
+          .align(Alignment.CenterEnd)
+          .offset(x = 10.dp)
+          .size(width = if (compact) 18.dp else 22.dp, height = if (compact) 14.dp else 17.dp)
+          .zIndex(2f),
+      )
     }
   }
 }
 
 @Composable
-private fun RightShopAreaColumn(
+private fun ShopBottomDockTray(
   shop: ShopUiState,
   compact: Boolean,
-  onBuyOffer: (Int) -> Unit,
-  onReroll: () -> Unit,
-  onToggleFreeze: () -> Unit,
-  onBuyXp: () -> Unit,
-  onLeaveShopNextDay: () -> Unit,
   onTapBenchSlot: (Int) -> Unit,
   onSellSelected: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  Column(
-    modifier = modifier,
-    verticalArrangement = Arrangement.SpaceBetween,
-  ) {
-    // Top Row: Stats Strip + Shop Tier Odds + Leave Shop hanging sign
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      verticalAlignment = Alignment.Top,
-      horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-      Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        // Day / Wins / Hearts wooden box
-        Row(
-          modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(Color(0xE6261E1B))
-            .border(1.5.dp, StageWoodLight, RoundedCornerShape(6.dp))
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-          horizontalArrangement = Arrangement.spacedBy(12.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          HudStatItem(icon = Icons.Filled.WbSunny, tint = IdolGold, text = "${shop.day}")
-          HudStatItem(icon = Icons.Filled.EmojiEvents, tint = IdolGoldHighlight, text = "${shop.wins}/${shop.maxWins}")
-          HudStatItem(icon = Icons.Filled.Favorite, tint = IdolCrimson, text = "${shop.hearts}/${shop.maxHearts}")
-        }
+  val selectedItem = shop.selectedTowerIndex?.let { shop.towerSlots.getOrNull(it) }
+    ?: shop.selectedBenchIndex?.let { shop.benchSlots.getOrNull(it) }
+  val sellRefund = selectedItem?.let { (it.cost / 2).coerceAtLeast(5) }
 
-        // Tier Odds pill
-        Row(
-          modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(Color(0xD91A1619))
-            .border(1.dp, Color(0xFF475569), RoundedCornerShape(6.dp))
-            .padding(horizontal = 8.dp, vertical = 5.dp),
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          Text("54%", color = StarlightMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-          Text("35%", color = HoloCyanBright, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-          Text("10%", color = Color(0xFFC084FC), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-          Text("1%", color = IdolGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-        }
-      }
-
-      // Hanging "Leave Shop" Wooden Sign
-      Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-          .minimumInteractiveComponentSize()
-          .clickable(onClick = onLeaveShopNextDay)
-          .testTag("leave_shop_button"),
-      ) {
-        Box(
-          modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(Brush.verticalGradient(listOf(StageWoodPlank, StageWoodMid, StageWoodDark)))
-            .border(2.dp, IdolGold.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
-            .padding(horizontal = 14.dp, vertical = 6.dp),
-          contentAlignment = Alignment.Center,
-        ) {
-          Text(
-            text = "Leave\nShop",
-            style = MaterialTheme.typography.titleMedium.copy(
-              fontFamily = CinzelFontFamily,
-              color = IdolGoldHighlight,
-              fontSize = 13.sp,
-              lineHeight = 14.sp,
-              shadow = Shadow(Color.Black, Offset(0f, 1.5f), 3f),
-            ),
-            textAlign = TextAlign.Center,
-          )
-        }
-      }
-    }
-
-    // Center: Two Wooden Shelves (4 items top, 3 items bottom) + Right Lucky Roll & Shop Controls
+  Box(modifier = modifier) {
     Row(
       modifier = Modifier
-        .weight(1f)
         .fillMaxWidth()
-        .padding(vertical = 4.dp),
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
+        .shadow(5.dp, RoundedCornerShape(13.dp))
+        .clip(RoundedCornerShape(13.dp))
+        .background(Brush.verticalGradient(listOf(Color(0xF8FFFFFF), Color(0xF0E2EEFC))))
+        .border(1.6.dp, ExpoSkyRim, RoundedCornerShape(13.dp))
+        .padding(
+          start = if (compact) 46.dp else 52.dp,
+          end = if (compact) 6.dp else 8.dp,
+          top = if (compact) 4.dp else 5.dp,
+          bottom = if (compact) 4.dp else 5.dp,
+        ),
+      horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp),
+      verticalAlignment = Alignment.CenterVertically,
     ) {
-      // Shelves Column
+      // Level + Luck badge + Glossy purple XP bar
       Column(
-        modifier = Modifier
-          .weight(1f)
-          .fillMaxHeight(),
-        verticalArrangement = Arrangement.SpaceEvenly,
+        modifier = Modifier.width(if (compact) 94.dp else 108.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
       ) {
-        ShopShelfRow(
-          offers = shop.shopOffers.take(4),
-          startIndex = 0,
-          isFrozen = shop.isFrozen,
-          compact = compact,
-          onBuyOffer = onBuyOffer,
-        )
-        ShopShelfRow(
-          offers = shop.shopOffers.drop(4).take(3),
-          startIndex = 4,
-          isFrozen = shop.isFrozen,
-          compact = compact,
-          onBuyOffer = onBuyOffer,
-        )
-      }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = "LEVEL ${shop.level}",
+            style = MaterialTheme.typography.labelMedium.copy(
+              fontFamily = CinzelFontFamily,
+              color = Color(0xFF1E293B),
+              fontSize = if (compact) 8.5.sp else 9.5.sp,
+              fontWeight = FontWeight.ExtraBold,
+            ),
+            maxLines = 1,
+          )
+          Box(
+            modifier = Modifier
+              .clip(RoundedCornerShape(50))
+              .background(Color(0xFFDCFCE7))
+              .border(0.8.dp, Color(0xFF86EFAC), RoundedCornerShape(50))
+              .padding(horizontal = 4.dp, vertical = 1.dp),
+          ) {
+            Text(
+              text = "+${shop.luckPercent}% Luck",
+              color = Color(0xFF166534),
+              fontSize = 6.5.sp,
+              fontWeight = FontWeight.ExtraBold,
+              maxLines = 1,
+            )
+          }
+        }
 
-      // Right Notice + Reroll / Freeze / XP column
-      Column(
-        modifier = Modifier
-          .width(if (compact) 118.dp else 138.dp)
-          .fillMaxHeight(),
-        verticalArrangement = Arrangement.SpaceBetween,
-        horizontalAlignment = Alignment.CenterHorizontally,
-      ) {
-        Column(
+        val xpFraction = (shop.xp.toFloat() / shop.maxXp.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+        Box(
           modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(Color(0xB3141824))
-            .border(1.dp, HoloCyan.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
-            .padding(8.dp),
-          horizontalAlignment = Alignment.CenterHorizontally,
+            .height(if (compact) 13.dp else 15.dp)
+            .clip(RoundedCornerShape(50))
+            .background(Color(0xFF475569))
+            .border(1.dp, Color(0xFF94A3B8), RoundedCornerShape(50)),
+          contentAlignment = Alignment.CenterStart,
         ) {
-          Text(
-            text = "Lucky Roll!",
-            style = MaterialTheme.typography.labelLarge.copy(color = HoloCyanBright, fontSize = 12.sp),
-          )
-          Spacer(modifier = Modifier.height(2.dp))
-          Text(
-            text = "Shop contains\n${shop.luckyCalloutItem}",
-            style = MaterialTheme.typography.labelSmall.copy(color = StarlightWhite, fontSize = 10.sp),
-            textAlign = TextAlign.Center,
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis,
-          )
-        }
-
-        if (shop.statusBanner != null) {
-          Text(
-            text = shop.statusBanner,
-            style = MaterialTheme.typography.labelSmall.copy(color = IdolGoldHighlight, fontSize = 9.sp),
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-          )
-        }
-
-        Row(
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-          verticalAlignment = Alignment.Top,
-        ) {
-          ShopActionSquare(
-            icon = Icons.Filled.Refresh,
-            tint = StarlightWhite,
-            cost = shop.rerollCost,
-            highlighted = false,
-            testTag = "shop_reroll_button",
-            onClick = onReroll,
-          )
-          ShopActionSquare(
-            icon = Icons.Filled.AcUnit,
-            tint = if (shop.isFrozen) HoloCyanBright else StarlightMuted,
-            cost = null,
-            highlighted = shop.isFrozen,
-            testTag = "shop_freeze_button",
-            onClick = onToggleFreeze,
-          )
-          ShopActionSquare(
-            icon = Icons.Filled.DoubleArrow,
-            tint = SakuraPink,
-            cost = shop.xpCost,
-            highlighted = false,
-            testTag = "shop_xp_button",
-            onClick = onBuyXp,
-          )
+          if (xpFraction > 0f) {
+            Box(
+              modifier = Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(xpFraction)
+                .clip(RoundedCornerShape(50))
+                .background(
+                  Brush.verticalGradient(
+                    listOf(Color(0xFFD8B4FE), Color(0xFF9333EA), Color(0xFF6B21A8)),
+                  ),
+                ),
+            )
+          }
+          Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(
+              text = "${shop.xp}/${shop.maxXp} XP",
+              color = Color.White,
+              fontSize = if (compact) 7.5.sp else 8.5.sp,
+              fontWeight = FontWeight.ExtraBold,
+              style = MaterialTheme.typography.labelSmall.copy(
+                shadow = Shadow(Color(0xAA000000), Offset(0f, 1f), 2f),
+              ),
+              maxLines = 1,
+            )
+          }
         }
       }
-    }
 
-    // Bottom Bar: Gold/Income + Level/XP + 6-slot Bench Tray + Sell
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-      verticalAlignment = Alignment.Bottom,
-    ) {
-      // Gold & Income
-      Column(
-        modifier = Modifier
-          .clip(RoundedCornerShape(6.dp))
-          .background(Color(0xE6261E1B))
-          .border(1.5.dp, StageWoodLight, RoundedCornerShape(6.dp))
-          .padding(horizontal = 10.dp, vertical = 6.dp),
-      ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-          Icon(Icons.Filled.MonetizationOn, contentDescription = null, tint = IdolGold, modifier = Modifier.size(16.dp))
-          Text("${shop.gold}", style = MaterialTheme.typography.titleMedium.copy(color = StarlightWhite))
-        }
-        Text("Income: ${shop.income}", style = MaterialTheme.typography.labelSmall.copy(color = IdolGoldHighlight, fontSize = 10.sp))
-      }
-
-      // Level & XP Progress
-      Column(
-        modifier = Modifier
-          .width(108.dp)
-          .clip(RoundedCornerShape(6.dp))
-          .background(Color(0xE6261E1B))
-          .border(1.5.dp, StageWoodLight, RoundedCornerShape(6.dp))
-          .padding(horizontal = 8.dp, vertical = 6.dp),
-      ) {
-        Text("Level: ${shop.level}", style = MaterialTheme.typography.labelSmall.copy(color = StarlightWhite, fontSize = 10.sp))
-        Spacer(modifier = Modifier.height(2.dp))
-        LinearProgressIndicator(
-          progress = { (shop.xp.toFloat() / shop.maxXp.toFloat()).coerceIn(0f, 1f) },
-          color = Color(0xFFC084FC),
-          trackColor = HoloMidnight,
-          modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
-        )
-        Spacer(modifier = Modifier.height(2.dp))
-        Text("${shop.xp}/${shop.maxXp} • Luck ${shop.luckPercent}%", style = MaterialTheme.typography.labelSmall.copy(color = StarlightMuted, fontSize = 9.sp))
-      }
-
-      // 6-slot Bench Tray + Sell button
+      // 6 Pale Ice-Blue Bench Slots with EmptySlotStarOutline
       Row(
-        modifier = Modifier
-          .weight(1f)
-          .clip(RoundedCornerShape(6.dp))
-          .background(Color(0xE62A201B))
-          .border(2.dp, StageWoodLight, RoundedCornerShape(6.dp))
-          .padding(horizontal = 6.dp, vertical = 5.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = Modifier.weight(1f),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         shop.benchSlots.forEachIndexed { idx, item ->
@@ -704,13 +852,13 @@ private fun RightShopAreaColumn(
             modifier = Modifier
               .weight(1f)
               .minimumInteractiveComponentSize()
-              .height(42.dp)
-              .clip(RoundedCornerShape(5.dp))
-              .background(if (isSelected) Color(0xFF28354D) else Color(0xFF1A1615))
+              .height(if (compact) 34.dp else 39.dp)
+              .clip(RoundedCornerShape(7.dp))
+              .background(if (isSelected) Color(0xFFDFF4FF) else Color(0xFFF2F7FD))
               .border(
-                width = if (isSelected) 1.8.dp else 1.dp,
-                color = if (isSelected) HoloCyanBright else Color(0xFF4D3E35),
-                shape = RoundedCornerShape(5.dp),
+                width = if (isSelected) 2.dp else 1.2.dp,
+                color = if (isSelected) HoloCyanBright else Color(0xFFAECAE4),
+                shape = RoundedCornerShape(7.dp),
               )
               .clickable { onTapBenchSlot(idx) }
               .testTag("bench_slot_$idx"),
@@ -720,33 +868,114 @@ private fun RightShopAreaColumn(
               Image(
                 painter = painterResource(id = ItemDrawableRegistry.resIdFor(item.drawableKey)),
                 contentDescription = item.name,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().padding(2.dp).clip(RoundedCornerShape(4.dp)),
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                  .fillMaxSize()
+                  .padding(2.dp),
               )
+            } else {
+              EmptySlotStarOutline(modifier = Modifier.size(if (compact) 15.dp else 17.dp))
             }
           }
         }
+      }
 
-        val hasSelection = shop.selectedTowerIndex != null || shop.selectedBenchIndex != null
+      // Winged Dynamic Pink SELL button (exact refund formula from MainMenuViewModel)
+      Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.padding(horizontal = if (compact) 3.dp else 5.dp),
+      ) {
         Box(
           modifier = Modifier
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (hasSelection) IdolCrimson else Color(0xFF2A2422))
-            .border(1.dp, if (hasSelection) IdolGold else StageWoodDark, RoundedCornerShape(6.dp))
-            .clickable(enabled = hasSelection, onClick = onSellSelected)
-            .padding(horizontal = 10.dp, vertical = 10.dp)
+            .height(if (compact) 32.dp else 36.dp)
+            .shadow(if (selectedItem != null) 4.dp else 1.dp, RoundedCornerShape(50))
+            .clip(RoundedCornerShape(50))
+            .background(
+              Brush.verticalGradient(
+                colors = if (selectedItem != null) {
+                  listOf(Color(0xFFFFD5E4), Color(0xFFF389AE), Color(0xFFDF5C8D))
+                } else {
+                  listOf(Color(0xFFF1F5F9), Color(0xFFCBD5E1))
+                },
+              ),
+            )
+            .border(
+              width = 1.6.dp,
+              color = if (selectedItem != null) ExpoGoldMid else Color(0xFF94A3B8),
+              shape = RoundedCornerShape(50),
+            )
+            .clickable(enabled = selectedItem != null, onClick = onSellSelected)
+            .padding(horizontal = if (compact) 9.dp else 12.dp)
             .testTag("shop_sell_button"),
           contentAlignment = Alignment.Center,
         ) {
           Text(
-            text = "Sell",
+            text = if (sellRefund != null) "SELL (+${sellRefund}G)" else "SELL",
             style = MaterialTheme.typography.labelLarge.copy(
-              color = if (hasSelection) StarlightWhite else StarlightMuted,
-              fontSize = 11.sp,
+              fontFamily = CinzelFontFamily,
+              color = if (selectedItem != null) Color.White else Color(0xFF64748B),
+              fontSize = if (compact) 8.5.sp else 9.5.sp,
+              fontWeight = FontWeight.ExtraBold,
+              shadow = if (selectedItem != null) {
+                Shadow(Color(0xAA881337), Offset(0f, 1.2f), 2f)
+              } else {
+                Shadow.None
+              },
             ),
+            maxLines = 1,
           )
         }
+
+        if (selectedItem != null) {
+          AngelWingGraphic(
+            flipHorizontal = false,
+            modifier = Modifier
+              .align(Alignment.CenterStart)
+              .offset(x = (-10).dp)
+              .size(width = 15.dp, height = 13.dp)
+              .zIndex(2f),
+          )
+          AngelWingGraphic(
+            flipHorizontal = true,
+            modifier = Modifier
+              .align(Alignment.CenterEnd)
+              .offset(x = 10.dp)
+              .size(width = 15.dp, height = 13.dp)
+              .zIndex(2f),
+          )
+        }
+      }
+    }
+
+    // Overlapping GoldPouchBadge + "+X Income" pill on the left edge of the tray
+    Column(
+      horizontalAlignment = Alignment.CenterHorizontally,
+      modifier = Modifier
+        .align(Alignment.CenterStart)
+        .offset(x = 3.dp, y = (-5).dp)
+        .zIndex(3f),
+    ) {
+      GoldPouchBadge(
+        goldText = "${shop.gold}G",
+        fontSize = if (compact) 9.5.sp else 10.5.sp,
+        sizeDp = if (compact) 36.dp else 42.dp,
+      )
+      Box(
+        modifier = Modifier
+          .offset(y = (-4).dp)
+          .clip(RoundedCornerShape(50))
+          .background(Brush.verticalGradient(listOf(Color(0xFFFFFBEB), Color(0xFFFDE68A))))
+          .border(1.dp, ExpoGoldMid, RoundedCornerShape(50))
+          .padding(horizontal = 4.dp, vertical = 1.dp),
+      ) {
+        Text(
+          text = "+${shop.income} Income",
+          color = Color(0xFF78350F),
+          fontSize = 6.2.sp,
+          fontWeight = FontWeight.ExtraBold,
+          maxLines = 1,
+        )
       }
     }
   }
@@ -754,182 +983,255 @@ private fun RightShopAreaColumn(
 
 @Composable
 private fun HudStatItem(
-  icon: androidx.compose.ui.graphics.vector.ImageVector,
+  icon: ImageVector,
   tint: Color,
-  text: String,
+  label: String,
+  value: String,
+  compact: Boolean,
 ) {
-  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-    Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
-    Text(
-      text = text,
-      style = MaterialTheme.typography.titleMedium.copy(
-        fontFamily = CinzelFontFamily,
-        color = StarlightWhite,
-        fontSize = 14.sp,
-      ),
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(4.dp),
+  ) {
+    Icon(
+      imageVector = icon,
+      contentDescription = null,
+      tint = tint,
+      modifier = Modifier.size(if (compact) 17.dp else 20.dp),
     )
+    Column {
+      Text(
+        text = label,
+        color = Color(0xFF64748B),
+        fontSize = if (compact) 7.5.sp else 8.5.sp,
+        fontWeight = FontWeight.Bold,
+        lineHeight = 9.sp,
+      )
+      Text(
+        text = value,
+        style = MaterialTheme.typography.titleMedium.copy(
+          fontFamily = CinzelFontFamily,
+          color = Color(0xFF1E293B),
+          fontSize = if (compact) 11.sp else 12.sp,
+          fontWeight = FontWeight.ExtraBold,
+        ),
+        lineHeight = 13.sp,
+      )
+    }
   }
 }
 
 @Composable
-private fun ShopShelfRow(
-  offers: List<GameItemEntity?>,
-  startIndex: Int,
+private fun ExpoShopOfferCard(
+  item: GameItemEntity,
   isFrozen: Boolean,
   compact: Boolean,
-  onBuyOffer: (Int) -> Unit,
+  testTag: String,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
 ) {
-  Column(modifier = Modifier.fillMaxWidth()) {
-    Row(
+  val (topBg, botBg, rimColor, ribbonColor, showStar) = when (item.rarityTier) {
+    ItemRarityTier.THREE_CRIMSON -> OfferStyle(
+      Color(0xFFFFF0F4), Color(0xFFF9A8BC), Color(0xFFCF5673), Color(0xFFE11D48), true,
+    )
+    ItemRarityTier.TWO_PURPLE -> OfferStyle(
+      Color(0xFFF7F1FF), Color(0xFFD2AEF8), Color(0xFF9355D4), Color(0xFF7E22CE), true,
+    )
+    ItemRarityTier.ONE_GOLD -> OfferStyle(
+      Color(0xFFFFFBE6), Color(0xFFFCE08D), Color(0xFFD29A2A), Color(0xFFD97706), true,
+    )
+    ItemRarityTier.ONE_SILVER -> OfferStyle(
+      Color(0xFFFAFDFF), Color(0xFFD8E6F4), Color(0xFF7F9EB9), Color(0xFFEA580C), false,
+    )
+  }
+
+  Box(modifier = modifier) {
+    Box(
       modifier = Modifier
-        .fillMaxWidth()
-        .padding(horizontal = 8.dp),
-      horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-      verticalAlignment = Alignment.Bottom,
+        .fillMaxSize()
+        .minimumInteractiveComponentSize()
+        .shadow(4.dp, RoundedCornerShape(9.dp))
+        .clip(RoundedCornerShape(9.dp))
+        .background(Brush.verticalGradient(listOf(topBg, botBg)))
+        .border(
+          width = if (isFrozen) 2.2.dp else 1.6.dp,
+          color = if (isFrozen) HoloCyanBright else rimColor,
+          shape = RoundedCornerShape(9.dp),
+        )
+        .clickable(onClick = onClick)
+        .testTag(testTag),
     ) {
-      offers.forEachIndexed { localIdx, item ->
-        val offerIdx = startIndex + localIdx
-        Column(
-          horizontalAlignment = Alignment.CenterHorizontally,
-          modifier = Modifier.width(if (compact) 68.dp else 78.dp),
+      Canvas(modifier = Modifier.size(if (compact) 18.dp else 22.dp).align(Alignment.TopStart)) {
+        val ribbon = Path().apply {
+          moveTo(0f, 0f)
+          lineTo(size.width, 0f)
+          lineTo(0f, size.height)
+          close()
+        }
+        drawPath(ribbon, ribbonColor)
+        drawPath(ribbon, Color.White.copy(alpha = 0.65f), style = Stroke(width = 0.8.dp.toPx()))
+      }
+
+      Box(
+        modifier = Modifier
+          .fillMaxSize()
+          .padding(2.dp)
+          .border(0.8.dp, Color.White.copy(alpha = 0.72f), RoundedCornerShape(7.dp)),
+      )
+
+      if (isFrozen) {
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .background(
+              Brush.linearGradient(
+                listOf(Color(0x45CFFAFE), Color.Transparent, Color(0x35BAE6FD)),
+              ),
+            ),
+        )
+      }
+
+      Column(
+        modifier = Modifier
+          .fillMaxSize()
+          .padding(horizontal = 3.dp, vertical = 3.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Spacer(modifier = Modifier.height(2.dp))
+
+        Image(
+          painter = painterResource(id = ItemDrawableRegistry.resIdFor(item.drawableKey)),
+          contentDescription = item.name,
+          contentScale = ContentScale.Fit,
+          modifier = Modifier
+            .weight(1f)
+            .aspectRatio(1f)
+            .padding(2.dp),
+        )
+
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(4.dp))
+            .background(Color.White.copy(alpha = 0.84f))
+            .padding(horizontal = 2.dp, vertical = 1.dp),
+          contentAlignment = Alignment.Center,
         ) {
-          if (item != null) {
-            Box(
-              modifier = Modifier
-                .clip(RoundedCornerShape(4.dp))
-                .background(Color(0xD91A1619))
-                .border(0.8.dp, item.rarityTier.color.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
-                .padding(horizontal = 5.dp, vertical = 1.dp),
-            ) {
-              Text(
-                text = item.tags,
-                color = StarlightWhite,
-                fontSize = 8.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-            Spacer(modifier = Modifier.height(2.dp))
-            Box(
-              modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .size(if (compact) 52.dp else 60.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .border(
-                  width = if (isFrozen) 2.dp else 1.5.dp,
-                  color = if (isFrozen) HoloCyanBright else item.rarityTier.color,
-                  shape = RoundedCornerShape(8.dp),
-                )
-                .clickable { onBuyOffer(offerIdx) }
-                .testTag("shop_offer_$offerIdx"),
-            ) {
-              Image(
-                painter = painterResource(id = ItemDrawableRegistry.resIdFor(item.drawableKey)),
-                contentDescription = item.name,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-              )
-            }
-          } else {
-            Spacer(modifier = Modifier.height(if (compact) 68.dp else 76.dp))
-          }
+          Text(
+            text = item.name,
+            color = Color(0xFF1E293B),
+            fontSize = if (compact) 7.sp else 8.sp,
+            fontWeight = FontWeight.ExtraBold,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
         }
       }
     }
 
-    // Wooden Shelf Plank
-    Box(
-      modifier = Modifier
-        .fillMaxWidth()
-        .height(7.dp)
-        .shadow(4.dp)
-        .background(Brush.verticalGradient(listOf(StageWoodPlank, StageWoodMid, StageWoodDark))),
-    )
+    if (showStar) {
+      GoldSparkleStar(
+        modifier = Modifier
+          .align(Alignment.TopCenter)
+          .offset(y = (-6).dp)
+          .size(if (compact) 11.dp else 13.dp)
+          .zIndex(3f),
+      )
+    }
 
-    // Price Row below Shelf
-    Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(horizontal = 8.dp, vertical = 2.dp),
-      horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-    ) {
-      offers.forEach { item ->
-        Box(
-          modifier = Modifier.width(if (compact) 68.dp else 78.dp),
-          contentAlignment = Alignment.Center,
-        ) {
-          if (item != null) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-              Box(
-                modifier = Modifier
-                  .size(12.dp)
-                  .clip(CircleShape)
-                  .background(IdolGold),
-              )
-              Text(
-                text = "${item.cost}",
-                style = MaterialTheme.typography.titleMedium.copy(
-                  fontFamily = CinzelFontFamily,
-                  color = StarlightWhite,
-                  fontSize = 13.sp,
-                ),
-              )
-            }
-          }
-        }
-      }
+    if (isFrozen) {
+      Icon(
+        imageVector = Icons.Filled.AcUnit,
+        contentDescription = "Frozen",
+        tint = Color(0xFF0284C7),
+        modifier = Modifier
+          .align(Alignment.TopEnd)
+          .padding(top = 3.dp, end = 3.dp)
+          .size(11.dp)
+          .zIndex(3f),
+      )
     }
   }
 }
 
 @Composable
-private fun ShopActionSquare(
-  icon: androidx.compose.ui.graphics.vector.ImageVector,
-  tint: Color,
-  cost: Int?,
-  highlighted: Boolean,
+private fun ExpoActionPill(
+  text: String,
+  icon: ImageVector,
+  topColor: Color,
+  midColor: Color,
+  botColor: Color,
+  borderColor: Color,
+  contentColor: Color,
+  compact: Boolean,
   testTag: String,
   onClick: () -> Unit,
+  rotateIconUp: Boolean = false,
+  isActiveFrost: Boolean = false,
 ) {
-  Column(
-    horizontalAlignment = Alignment.CenterHorizontally,
+  Box(
     modifier = Modifier
+      .fillMaxWidth()
       .minimumInteractiveComponentSize()
+      .height(if (compact) 31.dp else 35.dp)
+      .shadow(4.dp, RoundedCornerShape(50))
+      .clip(RoundedCornerShape(50))
+      .background(Brush.verticalGradient(listOf(topColor, midColor, botColor)))
+      .border(if (isActiveFrost) 2.2.dp else 1.5.dp, borderColor, RoundedCornerShape(50))
       .clickable(onClick = onClick)
+      .padding(horizontal = 8.dp)
       .testTag(testTag),
+    contentAlignment = Alignment.Center,
   ) {
     Box(
       modifier = Modifier
-        .size(36.dp)
-        .clip(RoundedCornerShape(6.dp))
-        .background(if (highlighted) Color(0xFF1A3A5C) else Color(0xFF2B2220))
-        .border(
-          width = if (highlighted) 1.8.dp else 1.2.dp,
-          color = if (highlighted) HoloCyanBright else StageWoodLight,
-          shape = RoundedCornerShape(6.dp),
-        ),
-      contentAlignment = Alignment.Center,
+        .fillMaxWidth(0.86f)
+        .height(5.dp)
+        .align(Alignment.TopCenter)
+        .padding(top = 2.dp)
+        .clip(RoundedCornerShape(50))
+        .background(Color.White.copy(alpha = 0.42f)),
+    )
+
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
       Icon(
         imageVector = icon,
         contentDescription = null,
-        tint = tint,
+        tint = contentColor,
         modifier = Modifier
-          .size(18.dp)
+          .size(if (compact) 14.dp else 15.dp)
           .graphicsLayer {
-            if (icon == Icons.Filled.DoubleArrow) rotationZ = -90f
+            if (rotateIconUp) rotationZ = -90f
           },
       )
-    }
-    if (cost != null) {
-      Spacer(modifier = Modifier.height(2.dp))
       Text(
-        text = "${cost}G",
-        style = MaterialTheme.typography.labelSmall.copy(color = IdolGold, fontSize = 10.sp),
+        text = text,
+        style = MaterialTheme.typography.titleMedium.copy(
+          fontFamily = CinzelFontFamily,
+          color = contentColor,
+          fontSize = if (compact) 9.sp else 10.sp,
+          fontWeight = FontWeight.ExtraBold,
+          shadow = if (contentColor == Color.White) {
+            Shadow(Color(0x991E3A5F), Offset(0f, 1.2f), 2f)
+          } else {
+            Shadow.None
+          },
+        ),
+        maxLines = 1,
       )
     }
   }
 }
+
+private data class OfferStyle(
+  val topBg: Color,
+  val botBg: Color,
+  val rimColor: Color,
+  val ribbonColor: Color,
+  val showStar: Boolean,
+)
