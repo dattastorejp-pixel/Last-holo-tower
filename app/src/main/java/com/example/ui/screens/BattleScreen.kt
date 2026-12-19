@@ -25,22 +25,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.EmojiEvents
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Flag
-import androidx.compose.material.icons.filled.LocalFireDepartment
-import androidx.compose.material.icons.filled.MonetizationOn
-import androidx.compose.material.icons.filled.Science
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SentimentVeryDissatisfied
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.WaterDrop
-import androidx.compose.material.icons.filled.WbSunny
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -55,7 +42,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -103,21 +89,14 @@ fun BattleScreen(
   Box(
     modifier = Modifier
       .fillMaxSize()
-      .background(HoloMidnight),
+      .background(Color(0xFF8FC4EE)),
   ) {
-    // Mountain valley backdrop matching the battle scene
+    // Sunny pastel festival street battle backdrop (shown cleanly with no dark scrim)
     Image(
-      painter = painterResource(id = R.drawable.img_holo_tower_backdrop_1797588608949),
-      contentDescription = stringResource(R.string.cd_backdrop),
+      painter = painterResource(id = R.drawable.img_battle_stage_backdrop),
+      contentDescription = stringResource(R.string.cd_battle_backdrop),
       contentScale = ContentScale.Crop,
       modifier = Modifier.fillMaxSize(),
-    )
-
-    // Soft atmospheric scrim
-    Box(
-      modifier = Modifier
-        .fillMaxSize()
-        .background(Color(0x400A101E)),
     )
 
     BoxWithConstraints(
@@ -142,51 +121,28 @@ fun BattleScreen(
       val towerHeight = (maxHeight - towerTopOffset).coerceAtLeast(0.dp)
       val rightAreaStart = towerPaneWidth + TowerSceneLayout.DividerGap
 
-      // Left Header: Back Button + Mode/Version (fixed to same height as ShopScreen header)
+      // Left Header: Glossy Expo Back Button (fixed to same height as ShopScreen header)
       Row(
         modifier = Modifier
           .align(Alignment.TopStart)
           .width(towerPaneWidth)
           .height(headerHeight),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         Box(
           modifier = Modifier
             .minimumInteractiveComponentSize()
-            .size(if (compact) 34.dp else 38.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(StageWoodDark.copy(alpha = 0.9f))
-            .border(1.dp, IdolGold.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+            .size(if (compact) 36.dp else 42.dp)
+            .clip(RoundedCornerShape(10.dp))
             .clickable { viewModel.returnToShopFromBattle() }
             .testTag("battle_back_to_shop_button"),
           contentAlignment = Alignment.Center,
         ) {
-          Icon(
-            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+          Image(
+            painter = painterResource(id = R.drawable.img_btn_ui_back),
             contentDescription = if (isYagooBoss) "Back to Summary" else "Back to Shop",
-            tint = StarlightWhite,
-            modifier = Modifier.size(18.dp),
-          )
-        }
-        Column {
-          Text(
-            text = if (isYagooBoss) "Yagoo Best Girl" else "${shop.mode.title} Mode",
-            style = MaterialTheme.typography.labelLarge.copy(
-              color = if (isYagooBoss) IdolGoldHighlight else StarlightWhite,
-              fontSize = 12.sp,
-              shadow = Shadow(Color.Black, Offset(0f, 1.5f), 3f),
-            ),
-            maxLines = 1,
-          )
-          Text(
-            text = if (isYagooBoss) "Boss Tower • Level ${shop.level}" else "${stringResource(R.string.version_label)} • Level ${shop.level}",
-            style = MaterialTheme.typography.labelSmall.copy(
-              color = HoloCyanBright,
-              fontSize = 10.sp,
-              shadow = Shadow(Color.Black, Offset(0f, 1.5f), 3f),
-            ),
-            maxLines = 1,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize(),
           )
         }
       }
@@ -198,7 +154,7 @@ fun BattleScreen(
           .align(Alignment.TopCenter)
           .zIndex(2f),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
       ) {
         Row(
           verticalAlignment = Alignment.CenterVertically,
@@ -207,10 +163,8 @@ fun BattleScreen(
           Box(
             modifier = Modifier
               .minimumInteractiveComponentSize()
-              .size(32.dp)
-              .clip(RoundedCornerShape(5.dp))
-              .background(Color(0xE63D2B24))
-              .border(1.5.dp, StageWoodLight, RoundedCornerShape(5.dp))
+              .size(if (compact) 34.dp else 38.dp)
+              .clip(RoundedCornerShape(10.dp))
               .clickable {
                 viewModel.openPlaceholder(
                   title = "Match Options",
@@ -221,37 +175,44 @@ fun BattleScreen(
               .testTag("battle_flag_button"),
             contentAlignment = Alignment.Center,
           ) {
-            Icon(
-              imageVector = Icons.Filled.Flag,
+            Image(
+              painter = painterResource(id = R.drawable.img_btn_ui_flag),
               contentDescription = "Match options",
-              tint = Color(0xFFF59E0B),
-              modifier = Modifier.size(16.dp),
+              contentScale = ContentScale.Fit,
+              modifier = Modifier.fillMaxSize(),
             )
           }
 
-          Row(
+          Box(
             modifier = Modifier
-              .clip(RoundedCornerShape(6.dp))
-              .background(Color(0xE6261E1B))
-              .border(1.5.dp, StageWoodLight, RoundedCornerShape(6.dp))
-              .padding(horizontal = 14.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
+              .height(if (compact) 38.dp else 42.dp)
+              .padding(vertical = 1.dp),
+            contentAlignment = Alignment.Center,
           ) {
-            BattleHudStat(icon = Icons.Filled.WbSunny, tint = IdolGold, text = "${shop.day}")
-            BattleHudStat(icon = Icons.Filled.EmojiEvents, tint = IdolGoldHighlight, text = "${shop.wins}/${shop.maxWins}")
-            if (outcome == BattleOutcome.DEFEAT) {
-              BattleHudStat(
-                icon = Icons.Filled.SentimentVeryDissatisfied,
-                tint = HoloCyanBright,
-                text = "${shop.maxHearts - shop.hearts}/${shop.maxHearts}",
-              )
-            } else {
-              BattleHudStat(
-                icon = Icons.Filled.Favorite,
-                tint = IdolCrimson,
-                text = "${shop.hearts}/${shop.maxHearts}",
-              )
+            Image(
+              painter = painterResource(id = R.drawable.img_hud_pill_frame),
+              contentDescription = null,
+              contentScale = ContentScale.FillBounds,
+              modifier = Modifier.matchParentSize(),
+            )
+            Row(
+              modifier = Modifier.padding(horizontal = if (compact) 24.dp else 30.dp, vertical = 4.dp),
+              horizontalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              BattleHudStat(iconRes = R.drawable.ic_expo_sun, text = "${shop.day}")
+              BattleHudStat(iconRes = R.drawable.ic_expo_trophy, text = "${shop.wins}/${shop.maxWins}")
+              if (outcome == BattleOutcome.DEFEAT) {
+                BattleHudStat(
+                  iconRes = R.drawable.ic_expo_defeat,
+                  text = "${shop.maxHearts - shop.hearts}/${shop.maxHearts}",
+                )
+              } else {
+                BattleHudStat(
+                  iconRes = R.drawable.ic_expo_heart,
+                  text = "${shop.hearts}/${shop.maxHearts}",
+                )
+              }
             }
           }
         }
@@ -259,24 +220,26 @@ fun BattleScreen(
         if (outcome == BattleOutcome.VICTORY) {
           Row(
             modifier = Modifier
-              .clip(RoundedCornerShape(10.dp))
-              .background(Color(0xAA1F2937))
-              .border(1.dp, IdolGold.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+              .shadow(3.dp, RoundedCornerShape(50))
+              .clip(RoundedCornerShape(50))
+              .background(Brush.verticalGradient(listOf(Color(0xFFFFFDF0), Color(0xFFFDE68A))))
+              .border(1.2.dp, IdolGold, RoundedCornerShape(50))
               .padding(horizontal = 10.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
           ) {
-            Icon(
-              imageVector = Icons.Filled.MonetizationOn,
+            Image(
+              painter = painterResource(id = R.drawable.ic_expo_coin),
               contentDescription = null,
-              tint = IdolGold,
-              modifier = Modifier.size(14.dp),
+              contentScale = ContentScale.Fit,
+              modifier = Modifier.size(16.dp),
             )
             Text(
               text = "+0",
               style = MaterialTheme.typography.labelLarge.copy(
-                color = StarlightWhite,
+                color = Color(0xFF78350F),
                 fontSize = 12.sp,
+                fontWeight = FontWeight.ExtraBold,
               ),
             )
           }
@@ -321,9 +284,11 @@ fun BattleScreen(
           ),
       ) {
         if (outcome == BattleOutcome.NONE) {
-          WoodenPlankButton(
-            label = "FIGHT!",
-            fontSize = if (compact) 20 else 24,
+          ExpoImageButton(
+            resId = R.drawable.img_btn_battle_fight,
+            contentDescription = "Fight!",
+            aspectRatio = 467f / 184f,
+            height = if (compact) 54.dp else 66.dp,
             testTag = "battle_fight_button",
             onClick = { viewModel.openBattleOutcomeSelector() },
             modifier = Modifier.align(Alignment.Center),
@@ -336,9 +301,9 @@ fun BattleScreen(
           Column(
             modifier = Modifier
               .align(Alignment.TopCenter)
-              .padding(top = if (compact) 28.dp else 40.dp),
+              .padding(top = if (compact) 24.dp else 36.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp),
           ) {
             OutlinedBannerTitle(
               text = bannerText,
@@ -346,19 +311,20 @@ fun BattleScreen(
               compact = compact,
             )
 
-            WoodenPlankButton(
-              label = "CONTINUE",
-              fontSize = if (compact) 14 else 16,
+            ExpoImageButton(
+              resId = R.drawable.img_btn_battle_continue,
+              contentDescription = "Continue",
+              aspectRatio = 386f / 153f,
+              height = if (compact) 46.dp else 54.dp,
               testTag = "battle_continue_button",
               onClick = { viewModel.continueAfterBattle() },
-              modifier = Modifier.width(if (compact) 130.dp else 150.dp),
             )
 
-            WoodenPlankButton(
-              label = "Log",
-              trailingIcon = Icons.Filled.Search,
-              trailingTint = HoloCyanBright,
-              fontSize = if (compact) 14 else 16,
+            ExpoImageButton(
+              resId = R.drawable.img_btn_battle_log,
+              contentDescription = "Battle Log",
+              aspectRatio = 300f / 125f,
+              height = if (compact) 40.dp else 46.dp,
               testTag = "battle_log_button",
               onClick = {
                 viewModel.openPlaceholder(
@@ -367,7 +333,6 @@ fun BattleScreen(
                   description = "Round-by-round item triggers and damage breakdown will appear here once combat is defined.",
                 )
               },
-              modifier = Modifier.width(if (compact) 130.dp else 150.dp),
             )
           }
 
@@ -377,11 +342,11 @@ fun BattleScreen(
               .padding(bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
           ) {
-            StatusStackItem(icon = Icons.Filled.Bolt, tint = Color(0xFF38BDF8), value = "0", alignedEnd = false)
-            StatusStackItem(icon = Icons.Filled.Shield, tint = Color(0xFF60A5FA), value = "0", alignedEnd = false)
-            StatusStackItem(icon = Icons.Filled.LocalFireDepartment, tint = Color(0xFFFB923C), value = "0", alignedEnd = false)
-            StatusStackItem(icon = Icons.Filled.Science, tint = Color(0xFF4ADE80), value = "0", alignedEnd = false)
-            StatusStackItem(icon = Icons.Filled.WaterDrop, tint = Color(0xFFF87171), value = "0", alignedEnd = false)
+            StatusStackItem(iconRes = R.drawable.ic_expo_bolt, value = "0", alignedEnd = false, compact = compact)
+            StatusStackItem(iconRes = R.drawable.ic_expo_shield, value = "0", alignedEnd = false, compact = compact)
+            StatusStackItem(iconRes = R.drawable.ic_expo_fire, value = "0", alignedEnd = false, compact = compact)
+            StatusStackItem(iconRes = R.drawable.ic_expo_poison, value = "0", alignedEnd = false, compact = compact)
+            StatusStackItem(iconRes = R.drawable.ic_expo_droplet, value = "0", alignedEnd = false, compact = compact)
           }
 
           Column(
@@ -391,10 +356,10 @@ fun BattleScreen(
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
           ) {
-            StatusStackItem(icon = Icons.Filled.Bolt, tint = Color(0xFF38BDF8), value = "0", alignedEnd = true)
-            StatusStackItem(icon = Icons.Filled.LocalFireDepartment, tint = Color(0xFFFB923C), value = "0", alignedEnd = true)
-            StatusStackItem(icon = Icons.Filled.Science, tint = Color(0xFF4ADE80), value = "0", alignedEnd = true)
-            StatusStackItem(icon = Icons.Filled.WaterDrop, tint = Color(0xFFF87171), value = "0", alignedEnd = true)
+            StatusStackItem(iconRes = R.drawable.ic_expo_bolt, value = "0", alignedEnd = true, compact = compact)
+            StatusStackItem(iconRes = R.drawable.ic_expo_fire, value = "0", alignedEnd = true, compact = compact)
+            StatusStackItem(iconRes = R.drawable.ic_expo_poison, value = "0", alignedEnd = true, compact = compact)
+            StatusStackItem(iconRes = R.drawable.ic_expo_droplet, value = "0", alignedEnd = true, compact = compact)
           }
         }
       }
@@ -453,11 +418,13 @@ fun BattleScreen(
         uiState.showQuitConfirm ||
         uiState.showBattleOutcomeSelector
       ) {
-        HoloOverlayHost(
-          uiState = uiState,
-          viewModel = viewModel,
-          onQuitConfirmed = {},
-        )
+        Box(modifier = Modifier.fillMaxSize().zIndex(100f)) {
+          HoloOverlayHost(
+            uiState = uiState,
+            viewModel = viewModel,
+            onQuitConfirmed = {},
+          )
+        }
       }
     }
   }
@@ -494,63 +461,48 @@ private fun OutlinedBannerTitle(
 }
 
 @Composable
-private fun WoodenPlankButton(
-  label: String,
-  fontSize: Int,
+private fun ExpoImageButton(
+  @DrawableRes resId: Int,
+  contentDescription: String,
+  aspectRatio: Float,
+  height: androidx.compose.ui.unit.Dp,
   testTag: String,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
-  trailingIcon: ImageVector? = null,
-  trailingTint: Color = StarlightWhite,
 ) {
   Box(
     modifier = modifier
       .minimumInteractiveComponentSize()
-      .shadow(8.dp, RoundedCornerShape(6.dp))
-      .clip(RoundedCornerShape(6.dp))
-      .background(Brush.verticalGradient(listOf(StageWoodPlank, StageWoodMid, StageWoodDark)))
-      .border(2.dp, StageWoodLight.copy(alpha = 0.9f), RoundedCornerShape(6.dp))
+      .height(height)
+      .aspectRatio(aspectRatio)
       .clickable(onClick = onClick)
-      .padding(horizontal = 20.dp, vertical = 10.dp)
       .testTag(testTag),
     contentAlignment = Alignment.Center,
   ) {
-    Row(
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      Text(
-        text = label,
-        style = MaterialTheme.typography.titleLarge.copy(
-          fontFamily = CinzelFontFamily,
-          color = StarlightWhite,
-          fontSize = fontSize.sp,
-          fontWeight = FontWeight.Bold,
-          shadow = Shadow(Color.Black, Offset(0f, 2f), 4f),
-        ),
-      )
-      if (trailingIcon != null) {
-        Icon(
-          imageVector = trailingIcon,
-          contentDescription = null,
-          tint = trailingTint,
-          modifier = Modifier.size(18.dp),
-        )
-      }
-    }
+    Image(
+      painter = painterResource(id = resId),
+      contentDescription = contentDescription,
+      contentScale = ContentScale.Fit,
+      modifier = Modifier.fillMaxSize(),
+    )
   }
 }
 
 @Composable
 private fun StatusStackItem(
-  icon: ImageVector,
-  tint: Color,
+  @DrawableRes iconRes: Int,
   value: String,
   alignedEnd: Boolean,
+  compact: Boolean,
 ) {
+  val iconSize = if (compact) 18.dp else 21.dp
   Row(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(4.dp),
+    modifier = Modifier
+      .clip(RoundedCornerShape(50))
+      .background(Color(0x8A1E293B))
+      .padding(horizontal = 6.dp, vertical = 2.dp),
   ) {
     if (alignedEnd) {
       Text(
@@ -562,9 +514,19 @@ private fun StatusStackItem(
           shadow = Shadow(Color.Black, Offset(0f, 1.5f), 3f),
         ),
       )
-      Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(15.dp))
+      Image(
+        painter = painterResource(id = iconRes),
+        contentDescription = null,
+        contentScale = ContentScale.Fit,
+        modifier = Modifier.size(iconSize),
+      )
     } else {
-      Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(15.dp))
+      Image(
+        painter = painterResource(id = iconRes),
+        contentDescription = null,
+        contentScale = ContentScale.Fit,
+        modifier = Modifier.size(iconSize),
+      )
       Text(
         text = value,
         style = MaterialTheme.typography.labelLarge.copy(
@@ -580,18 +542,23 @@ private fun StatusStackItem(
 
 @Composable
 private fun BattleHudStat(
-  icon: ImageVector,
-  tint: Color,
+  @DrawableRes iconRes: Int,
   text: String,
 ) {
-  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-    Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
+  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Image(
+      painter = painterResource(id = iconRes),
+      contentDescription = null,
+      contentScale = ContentScale.Fit,
+      modifier = Modifier.size(20.dp),
+    )
     Text(
       text = text,
       style = MaterialTheme.typography.titleMedium.copy(
         fontFamily = CinzelFontFamily,
-        color = StarlightWhite,
-        fontSize = 15.sp,
+        color = Color(0xFF1E293B),
+        fontSize = 14.sp,
+        fontWeight = FontWeight.ExtraBold,
       ),
     )
   }

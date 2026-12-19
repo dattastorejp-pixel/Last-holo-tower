@@ -160,9 +160,14 @@ fun ShopScreen(
     // Compute card dimensions proportional to the painted shelf width & vertical gap between shelves
     val cardSpacing = if (compactRoot) 8.dp else 10.dp
     val cardWidth = ((shelfWidth - cardSpacing * 3 - 10.dp) / 4f).coerceIn(50.dp, 84.dp)
-    val verticalGapBetweenShelves = (botDeckY - topFasciaY).coerceAtLeast(72.dp)
-    val cardHeight = (verticalGapBetweenShelves * 0.72f).coerceIn(66.dp, 92.dp)
-    val coinPillHeight = if (compactRoot) 19.dp else 21.dp
+    val coinPillHeight = if (compactRoot) 18.dp else 20.dp
+    // Guarantee bottom shelf price pills always stay clear above the bottom backpack dock tray
+    val dockClearanceFromBottom = if (compactRoot) 58.dp else 66.dp
+    val safeBotFasciaY = botFasciaY.coerceAtMost(rootH - dockClearanceFromBottom - coinPillHeight / 2f)
+    val botShiftUp = (botFasciaY - safeBotFasciaY).coerceAtLeast(0.dp)
+    val safeBotDeckY = (botDeckY - botShiftUp).coerceAtLeast(topFasciaY + coinPillHeight + 48.dp)
+    val verticalGapBetweenShelves = (safeBotDeckY - topFasciaY).coerceAtLeast(64.dp)
+    val cardHeight = (verticalGapBetweenShelves * 0.70f).coerceIn(58.dp, 88.dp)
 
     // Painted-Shelf Offer Overlay (anchored directly to full-bleed backdrop image coordinates)
     PaintedShelfOffersRow(
@@ -178,6 +183,7 @@ fun ShopScreen(
       shelfWidth = shelfWidth,
       deckY = topDeckY,
       fasciaY = topFasciaY,
+      onInspectOffer = { item -> viewModel.openItemDetail(item) },
       onBuyOffer = { idx -> viewModel.buyShopOffer(idx) },
     )
     PaintedShelfOffersRow(
@@ -191,8 +197,9 @@ fun ShopScreen(
       coinPillHeight = coinPillHeight,
       shelfLeftX = shelfLeftX,
       shelfWidth = shelfWidth,
-      deckY = botDeckY,
-      fasciaY = botFasciaY,
+      deckY = safeBotDeckY,
+      fasciaY = safeBotFasciaY,
+      onInspectOffer = { item -> viewModel.openItemDetail(item) },
       onBuyOffer = { idx -> viewModel.buyShopOffer(idx) },
     )
 
@@ -232,24 +239,17 @@ fun ShopScreen(
         Box(
           modifier = Modifier
             .minimumInteractiveComponentSize()
-            .size(if (compact) 34.dp else 38.dp)
-            .shadow(4.dp, RoundedCornerShape(10.dp))
+            .size(if (compact) 36.dp else 42.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(
-              Brush.verticalGradient(
-                listOf(Color(0xFFCFF0FF), Color(0xFF70BEF5), Color(0xFF4794DA)),
-              ),
-            )
-            .border(1.5.dp, Color(0xFFDFF4FF), RoundedCornerShape(10.dp))
             .clickable { viewModel.exitShopToLobby() }
             .testTag("shop_back_button"),
           contentAlignment = Alignment.Center,
         ) {
-          Icon(
-            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+          Image(
+            painter = painterResource(id = R.drawable.img_btn_ui_back),
             contentDescription = "Back to Pack Selection",
-            tint = StarlightWhite,
-            modifier = Modifier.size(18.dp),
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize(),
           )
         }
 
@@ -401,24 +401,20 @@ fun ShopScreen(
         ) {
           ExpoActionPill(
             text = "REROLL (${shop.rerollCost}G)",
-            icon = Icons.Filled.Refresh,
-            topColor = Color(0xFFFFF5BA),
-            midColor = Color(0xFFF3C653),
-            botColor = Color(0xFFD69E2E),
-            borderColor = ExpoGoldOutline,
-            contentColor = Color(0xFF4B2E06),
+            iconRes = R.drawable.ic_expo_reroll,
+            frameRes = R.drawable.img_btn_shop_reroll_frame,
+            frameAspectRatio = 386f / 152f,
+            contentColor = Color(0xFF5A3407),
             compact = compact,
             testTag = "shop_reroll_button",
             onClick = { viewModel.rerollShop() },
           )
           ExpoActionPill(
             text = if (shop.isFrozen) "FROZEN" else "FREEZE",
-            icon = Icons.Filled.AcUnit,
-            topColor = if (shop.isFrozen) Color(0xFFE0F7FF) else Color(0xFFD9F1FF),
-            midColor = if (shop.isFrozen) Color(0xFF56C2F6) else Color(0xFF83C9F4),
-            botColor = if (shop.isFrozen) Color(0xFF0284C7) else Color(0xFF4E9AD6),
-            borderColor = if (shop.isFrozen) Color(0xFF0369A1) else Color(0xFF2B679B),
-            contentColor = Color.White,
+            iconRes = R.drawable.ic_expo_freeze,
+            frameRes = R.drawable.img_btn_shop_freeze_frame,
+            frameAspectRatio = 379f / 135f,
+            contentColor = if (shop.isFrozen) Color(0xFF0C4A6E) else Color(0xFF1E3A5F),
             isActiveFrost = shop.isFrozen,
             compact = compact,
             testTag = "shop_freeze_button",
@@ -426,12 +422,11 @@ fun ShopScreen(
           )
           ExpoActionPill(
             text = "BUY XP (${shop.xpCost}G)",
-            icon = Icons.Filled.DoubleArrow,
-            topColor = Color(0xFFFFD6E5),
-            midColor = Color(0xFFF58FB3),
-            botColor = Color(0xFFDE5B8D),
-            borderColor = Color(0xFF9F1239),
+            iconRes = R.drawable.ic_expo_xp_arrows,
+            frameRes = R.drawable.img_btn_shop_xp_frame,
+            frameAspectRatio = 386f / 153f,
             contentColor = Color.White,
+            useLightTextShadow = true,
             rotateIconUp = true,
             compact = compact,
             testTag = "shop_xp_button",
@@ -449,10 +444,13 @@ fun ShopScreen(
         modifier = Modifier
           .align(Alignment.BottomStart)
           .fillMaxWidth()
-          .padding(start = rightAreaStart, bottom = 3.dp),
+          .padding(start = rightAreaStart, bottom = 2.dp),
       )
+    }
 
-      if (uiState.selectedItemDetail != null || uiState.activePlaceholder != null || uiState.showQuitConfirm) {
+    // Modal overlay mounted at root BoxWithConstraints with highest zIndex so it always draws over shelf cards
+    if (uiState.selectedItemDetail != null || uiState.activePlaceholder != null || uiState.showQuitConfirm) {
+      Box(modifier = Modifier.fillMaxSize().zIndex(100f)) {
         HoloOverlayHost(
           uiState = uiState,
           viewModel = viewModel,
@@ -477,9 +475,10 @@ private fun PaintedShelfOffersRow(
   shelfWidth: Dp,
   deckY: Dp,
   fasciaY: Dp,
+  onInspectOffer: (GameItemEntity) -> Unit,
   onBuyOffer: (Int) -> Unit,
 ) {
-  // Cards standing directly on top of the painted white shelf deck
+  // Cards standing directly on top of the painted white shelf deck (tap to inspect item detail)
   Row(
     modifier = Modifier
       .offset(x = shelfLeftX, y = (deckY - cardHeight).coerceAtLeast(0.dp))
@@ -514,7 +513,7 @@ private fun PaintedShelfOffersRow(
             isFrozen = isFrozen,
             compact = compact,
             testTag = "shop_offer_$offerIdx",
-            onClick = { onBuyOffer(offerIdx) },
+            onClick = { onInspectOffer(item) },
             modifier = Modifier
               .fillMaxWidth()
               .height(cardHeight),
@@ -526,7 +525,7 @@ private fun PaintedShelfOffersRow(
     }
   }
 
-  // Gold coin price pills centered directly over the painted blue-and-gold starred shelf fascia
+  // Clickable gold coin price pills centered over the painted shelf fascia (tap to buy)
   Row(
     modifier = Modifier
       .offset(x = shelfLeftX, y = fasciaY - coinPillHeight / 2f)
@@ -536,7 +535,8 @@ private fun PaintedShelfOffersRow(
     horizontalArrangement = Arrangement.spacedBy(cardSpacing, Alignment.CenterHorizontally),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    offers.forEach { item ->
+    offers.forEachIndexed { localIdx, item ->
+      val offerIdx = startIndex + localIdx
       Box(
         modifier = Modifier.width(cardWidth),
         contentAlignment = Alignment.Center,
@@ -544,12 +544,15 @@ private fun PaintedShelfOffersRow(
         if (item != null) {
           Row(
             modifier = Modifier
+              .minimumInteractiveComponentSize()
               .height(coinPillHeight)
               .shadow(3.dp, RoundedCornerShape(50))
               .clip(RoundedCornerShape(50))
               .background(Brush.verticalGradient(listOf(Color(0xFFFFFBEB), Color(0xFFF6D98B))))
               .border(1.2.dp, ExpoGoldOutline, RoundedCornerShape(50))
-              .padding(horizontal = 6.dp),
+              .clickable { onBuyOffer(offerIdx) }
+              .padding(horizontal = 6.dp)
+              .testTag("shop_offer_buy_$offerIdx"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp),
           ) {
@@ -579,60 +582,64 @@ private fun ShopTopHudCluster(
     verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 4.dp),
     horizontalAlignment = Alignment.Start,
   ) {
-    Row(
-      modifier = Modifier
-        .shadow(4.dp, RoundedCornerShape(12.dp))
-        .clip(RoundedCornerShape(12.dp))
-        .background(Brush.verticalGradient(listOf(Color.White, ExpoPanelTint)))
-        .border(1.5.dp, ExpoSkyRim, RoundedCornerShape(12.dp))
-        .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = if (compact) 3.dp else 5.dp),
-      horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-          .clip(RoundedCornerShape(6.dp))
-          .background(Color.White)
-          .border(1.dp, Color(0xFFED9BB5), RoundedCornerShape(6.dp)),
+    Box(contentAlignment = Alignment.Center) {
+      Image(
+        painter = painterResource(id = R.drawable.img_hud_pill_frame),
+        contentDescription = null,
+        contentScale = ContentScale.FillBounds,
+        modifier = Modifier.matchParentSize(),
+      )
+      Row(
+        modifier = Modifier.padding(
+          horizontal = if (compact) 22.dp else 28.dp,
+          vertical = if (compact) 4.dp else 6.dp,
+        ),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
       ) {
-        Box(
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
           modifier = Modifier
-            .background(Brush.horizontalGradient(listOf(Color(0xFFF9A8C4), Color(0xFFF4729A))))
-            .padding(horizontal = 6.dp, vertical = 1.dp),
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color.White)
+            .border(1.dp, Color(0xFFED9BB5), RoundedCornerShape(6.dp)),
         ) {
+          Box(
+            modifier = Modifier
+              .background(Brush.horizontalGradient(listOf(Color(0xFFF9A8C4), Color(0xFFF4729A))))
+              .padding(horizontal = 6.dp, vertical = 1.dp),
+          ) {
+            Text(
+              text = "Day",
+              color = Color.White,
+              fontSize = if (compact) 7.sp else 8.sp,
+              fontWeight = FontWeight.ExtraBold,
+              lineHeight = 9.sp,
+            )
+          }
           Text(
-            text = "Day",
-            color = Color.White,
-            fontSize = if (compact) 7.sp else 8.sp,
+            text = "${shop.day}",
+            color = Color(0xFF1E293B),
+            fontSize = if (compact) 11.sp else 12.sp,
             fontWeight = FontWeight.ExtraBold,
-            lineHeight = 9.sp,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+            lineHeight = 13.sp,
           )
         }
-        Text(
-          text = "${shop.day}",
-          color = Color(0xFF1E293B),
-          fontSize = if (compact) 11.sp else 12.sp,
-          fontWeight = FontWeight.ExtraBold,
-          modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-          lineHeight = 13.sp,
+
+        HudStatItem(
+          iconRes = R.drawable.ic_expo_trophy,
+          label = "Wins:",
+          value = "${shop.wins}/${shop.maxWins}",
+          compact = compact,
+        )
+        HudStatItem(
+          iconRes = R.drawable.ic_expo_heart,
+          label = "Hearts:",
+          value = "${shop.hearts}/${shop.maxHearts}",
+          compact = compact,
         )
       }
-
-      HudStatItem(
-        icon = Icons.Filled.EmojiEvents,
-        tint = IdolGold,
-        label = "Wins:",
-        value = "${shop.wins}/${shop.maxWins}",
-        compact = compact,
-      )
-      HudStatItem(
-        icon = Icons.Filled.Favorite,
-        tint = Color(0xFFEC487A),
-        label = "Hearts:",
-        value = "${shop.hearts}/${shop.maxHearts}",
-        compact = compact,
-      )
     }
 
     Row(
@@ -661,78 +668,21 @@ private fun LeaveShopHangingSign(
   compact: Boolean,
   onClick: () -> Unit,
 ) {
-  Column(
-    horizontalAlignment = Alignment.CenterHorizontally,
+  Box(
     modifier = Modifier
       .minimumInteractiveComponentSize()
+      .width(if (compact) 108.dp else 124.dp)
+      .aspectRatio(361f / 199f)
       .clickable(onClick = onClick)
       .testTag("leave_shop_button"),
+    contentAlignment = Alignment.Center,
   ) {
-    Row(
-      modifier = Modifier.width(if (compact) 64.dp else 78.dp),
-      horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-      GoldTwistedRope(modifier = Modifier.size(width = 3.dp, height = if (compact) 7.dp else 9.dp))
-      GoldTwistedRope(modifier = Modifier.size(width = 3.dp, height = if (compact) 7.dp else 9.dp))
-    }
-    Box(contentAlignment = Alignment.Center) {
-      Box(
-        modifier = Modifier
-          .shadow(5.dp, RoundedCornerShape(12.dp))
-          .clip(RoundedCornerShape(12.dp))
-          .background(
-            Brush.verticalGradient(
-              listOf(Color(0xFFFFEFF5), Color(0xFFFBBAD0), Color(0xFFF28AAE)),
-            ),
-          )
-          .border(1.8.dp, ExpoGoldMid, RoundedCornerShape(12.dp))
-          .padding(
-            horizontal = if (compact) 11.dp else 15.dp,
-            vertical = if (compact) 4.dp else 5.dp,
-          ),
-        contentAlignment = Alignment.Center,
-      ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-          Text(
-            text = "LEAVE SHOP",
-            style = MaterialTheme.typography.titleMedium.copy(
-              fontFamily = CinzelFontFamily,
-              color = Color(0xFF7D2445),
-              fontSize = if (compact) 9.5.sp else 11.sp,
-              fontWeight = FontWeight.ExtraBold,
-              letterSpacing = 0.4.sp,
-            ),
-            maxLines = 1,
-          )
-          Text(
-            text = "♪ Next Day ♪",
-            style = MaterialTheme.typography.labelSmall.copy(
-              color = Color(0xFF9F1239),
-              fontSize = if (compact) 7.5.sp else 8.5.sp,
-              fontWeight = FontWeight.Bold,
-            ),
-            maxLines = 1,
-          )
-        }
-      }
-
-      AngelWingGraphic(
-        flipHorizontal = false,
-        modifier = Modifier
-          .align(Alignment.CenterStart)
-          .offset(x = (-10).dp)
-          .size(width = if (compact) 18.dp else 22.dp, height = if (compact) 14.dp else 17.dp)
-          .zIndex(2f),
-      )
-      AngelWingGraphic(
-        flipHorizontal = true,
-        modifier = Modifier
-          .align(Alignment.CenterEnd)
-          .offset(x = 10.dp)
-          .size(width = if (compact) 18.dp else 22.dp, height = if (compact) 14.dp else 17.dp)
-          .zIndex(2f),
-      )
-    }
+    Image(
+      painter = painterResource(id = R.drawable.img_btn_shop_leave),
+      contentDescription = "Leave Shop — Next Day",
+      contentScale = ContentScale.Fit,
+      modifier = Modifier.fillMaxSize(),
+    )
   }
 }
 
@@ -759,8 +709,8 @@ private fun ShopBottomDockTray(
         .padding(
           start = if (compact) 46.dp else 52.dp,
           end = if (compact) 6.dp else 8.dp,
-          top = if (compact) 4.dp else 5.dp,
-          bottom = if (compact) 4.dp else 5.dp,
+          top = 3.dp,
+          bottom = 3.dp,
         ),
       horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp),
       verticalAlignment = Alignment.CenterVertically,
@@ -880,87 +830,76 @@ private fun ShopBottomDockTray(
         }
       }
 
-      // Winged Dynamic Pink SELL button (exact refund formula from MainMenuViewModel)
+      // Winged Dynamic Pink SELL button using ornate winged Expo frame (crisp & layered cleanly above dock frame)
       Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier.padding(horizontal = if (compact) 3.dp else 5.dp),
+        modifier = Modifier
+          .zIndex(2f)
+          .minimumInteractiveComponentSize()
+          .height(if (compact) 36.dp else 42.dp)
+          .aspectRatio(467f / 184f)
+          .graphicsLayer { alpha = if (selectedItem != null) 1f else 0.85f }
+          .clickable(enabled = selectedItem != null, onClick = onSellSelected)
+          .testTag("shop_sell_button"),
       ) {
-        Box(
-          modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .height(if (compact) 32.dp else 36.dp)
-            .shadow(if (selectedItem != null) 4.dp else 1.dp, RoundedCornerShape(50))
-            .clip(RoundedCornerShape(50))
-            .background(
-              Brush.verticalGradient(
-                colors = if (selectedItem != null) {
-                  listOf(Color(0xFFFFD5E4), Color(0xFFF389AE), Color(0xFFDF5C8D))
-                } else {
-                  listOf(Color(0xFFF1F5F9), Color(0xFFCBD5E1))
-                },
-              ),
-            )
-            .border(
-              width = 1.6.dp,
-              color = if (selectedItem != null) ExpoGoldMid else Color(0xFF94A3B8),
-              shape = RoundedCornerShape(50),
-            )
-            .clickable(enabled = selectedItem != null, onClick = onSellSelected)
-            .padding(horizontal = if (compact) 9.dp else 12.dp)
-            .testTag("shop_sell_button"),
-          contentAlignment = Alignment.Center,
-        ) {
-          Text(
-            text = if (sellRefund != null) "SELL (+${sellRefund}G)" else "SELL",
-            style = MaterialTheme.typography.labelLarge.copy(
-              fontFamily = CinzelFontFamily,
-              color = if (selectedItem != null) Color.White else Color(0xFF64748B),
-              fontSize = if (compact) 8.5.sp else 9.5.sp,
-              fontWeight = FontWeight.ExtraBold,
-              shadow = if (selectedItem != null) {
-                Shadow(Color(0xAA881337), Offset(0f, 1.2f), 2f)
-              } else {
-                Shadow.None
-              },
-            ),
-            maxLines = 1,
-          )
-        }
-
-        if (selectedItem != null) {
-          AngelWingGraphic(
-            flipHorizontal = false,
-            modifier = Modifier
-              .align(Alignment.CenterStart)
-              .offset(x = (-10).dp)
-              .size(width = 15.dp, height = 13.dp)
-              .zIndex(2f),
-          )
-          AngelWingGraphic(
-            flipHorizontal = true,
-            modifier = Modifier
-              .align(Alignment.CenterEnd)
-              .offset(x = 10.dp)
-              .size(width = 15.dp, height = 13.dp)
-              .zIndex(2f),
-          )
-        }
+        Image(
+          painter = painterResource(id = R.drawable.img_btn_shop_sell_frame),
+          contentDescription = if (sellRefund != null) "Sell for ${sellRefund}G" else "Sell item",
+          contentScale = ContentScale.Fit,
+          modifier = Modifier.fillMaxSize(),
+        )
+        Text(
+          text = if (sellRefund != null) "SELL (+${sellRefund}G)" else "SELL",
+          style = MaterialTheme.typography.labelLarge.copy(
+            fontFamily = CinzelFontFamily,
+            color = if (selectedItem != null) Color.White else Color(0xFF7D2445),
+            fontSize = if (compact) 8.5.sp else 9.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            shadow = if (selectedItem != null) {
+              Shadow(Color(0xEE881337), Offset(0f, 1.4f), 3f)
+            } else {
+              Shadow(Color(0xDDFFFFFF), Offset(0f, 0.8f), 1.5f)
+            },
+          ),
+          maxLines = 1,
+          modifier = Modifier.padding(horizontal = 20.dp),
+        )
       }
     }
 
-    // Overlapping GoldPouchBadge + "+X Income" pill on the left edge of the tray
+    // Overlapping Gold Pouch badge image + "+X Income" pill on the left edge of the tray
     Column(
       horizontalAlignment = Alignment.CenterHorizontally,
       modifier = Modifier
         .align(Alignment.CenterStart)
-        .offset(x = 3.dp, y = (-5).dp)
+        .offset(x = 2.dp, y = (-6).dp)
         .zIndex(3f),
     ) {
-      GoldPouchBadge(
-        goldText = "${shop.gold}G",
-        fontSize = if (compact) 9.5.sp else 10.5.sp,
-        sizeDp = if (compact) 36.dp else 42.dp,
-      )
+      Box(
+        modifier = Modifier
+          .height(if (compact) 42.dp else 48.dp)
+          .aspectRatio(195f / 224f),
+        contentAlignment = Alignment.Center,
+      ) {
+        Image(
+          painter = painterResource(id = R.drawable.img_badge_gold_pouch),
+          contentDescription = "Gold: ${shop.gold}",
+          contentScale = ContentScale.Fit,
+          modifier = Modifier.fillMaxSize(),
+        )
+        Text(
+          text = "${shop.gold}G",
+          style = MaterialTheme.typography.labelLarge.copy(
+            fontFamily = CinzelFontFamily,
+            color = Color(0xFF4B2804),
+            fontSize = if (compact) 9.sp else 10.sp,
+            fontWeight = FontWeight.ExtraBold,
+            shadow = Shadow(Color(0xBBFFFBEB), Offset(0f, 0.8f), 1.5f),
+          ),
+          maxLines = 1,
+          modifier = Modifier.offset(y = if (compact) 7.dp else 8.dp),
+        )
+      }
       Box(
         modifier = Modifier
           .offset(y = (-4).dp)
@@ -983,8 +922,7 @@ private fun ShopBottomDockTray(
 
 @Composable
 private fun HudStatItem(
-  icon: ImageVector,
-  tint: Color,
+  @androidx.annotation.DrawableRes iconRes: Int,
   label: String,
   value: String,
   compact: Boolean,
@@ -993,11 +931,11 @@ private fun HudStatItem(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(4.dp),
   ) {
-    Icon(
-      imageVector = icon,
+    Image(
+      painter = painterResource(id = iconRes),
       contentDescription = null,
-      tint = tint,
-      modifier = Modifier.size(if (compact) 17.dp else 20.dp),
+      contentScale = ContentScale.Fit,
+      modifier = Modifier.size(if (compact) 19.dp else 22.dp),
     )
     Column {
       Text(
@@ -1142,14 +1080,14 @@ private fun ExpoShopOfferCard(
     }
 
     if (isFrozen) {
-      Icon(
-        imageVector = Icons.Filled.AcUnit,
+      Image(
+        painter = painterResource(id = R.drawable.ic_expo_freeze),
         contentDescription = "Frozen",
-        tint = Color(0xFF0284C7),
+        contentScale = ContentScale.Fit,
         modifier = Modifier
           .align(Alignment.TopEnd)
-          .padding(top = 3.dp, end = 3.dp)
-          .size(11.dp)
+          .padding(top = 2.dp, end = 2.dp)
+          .size(14.dp)
           .zIndex(3f),
       )
     }
@@ -1159,52 +1097,50 @@ private fun ExpoShopOfferCard(
 @Composable
 private fun ExpoActionPill(
   text: String,
-  icon: ImageVector,
-  topColor: Color,
-  midColor: Color,
-  botColor: Color,
-  borderColor: Color,
+  @androidx.annotation.DrawableRes iconRes: Int,
+  @androidx.annotation.DrawableRes frameRes: Int,
+  frameAspectRatio: Float,
   contentColor: Color,
   compact: Boolean,
   testTag: String,
   onClick: () -> Unit,
   rotateIconUp: Boolean = false,
   isActiveFrost: Boolean = false,
+  useLightTextShadow: Boolean = false,
 ) {
   Box(
     modifier = Modifier
       .fillMaxWidth()
       .minimumInteractiveComponentSize()
-      .height(if (compact) 31.dp else 35.dp)
-      .shadow(4.dp, RoundedCornerShape(50))
-      .clip(RoundedCornerShape(50))
-      .background(Brush.verticalGradient(listOf(topColor, midColor, botColor)))
-      .border(if (isActiveFrost) 2.2.dp else 1.5.dp, borderColor, RoundedCornerShape(50))
+      .aspectRatio(frameAspectRatio)
+      .graphicsLayer {
+        if (isActiveFrost) {
+          scaleX = 1.03f
+          scaleY = 1.03f
+        }
+      }
       .clickable(onClick = onClick)
-      .padding(horizontal = 8.dp)
       .testTag(testTag),
     contentAlignment = Alignment.Center,
   ) {
-    Box(
-      modifier = Modifier
-        .fillMaxWidth(0.86f)
-        .height(5.dp)
-        .align(Alignment.TopCenter)
-        .padding(top = 2.dp)
-        .clip(RoundedCornerShape(50))
-        .background(Color.White.copy(alpha = 0.42f)),
+    Image(
+      painter = painterResource(id = frameRes),
+      contentDescription = null,
+      contentScale = ContentScale.Fit,
+      modifier = Modifier.fillMaxSize(),
     )
 
     Row(
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(5.dp),
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+      modifier = Modifier.padding(horizontal = 14.dp),
     ) {
-      Icon(
-        imageVector = icon,
+      Image(
+        painter = painterResource(id = iconRes),
         contentDescription = null,
-        tint = contentColor,
+        contentScale = ContentScale.Fit,
         modifier = Modifier
-          .size(if (compact) 14.dp else 15.dp)
+          .size(if (compact) 15.dp else 17.dp)
           .graphicsLayer {
             if (rotateIconUp) rotationZ = -90f
           },
@@ -1214,12 +1150,12 @@ private fun ExpoActionPill(
         style = MaterialTheme.typography.titleMedium.copy(
           fontFamily = CinzelFontFamily,
           color = contentColor,
-          fontSize = if (compact) 9.sp else 10.sp,
+          fontSize = if (compact) 8.6.sp else 9.6.sp,
           fontWeight = FontWeight.ExtraBold,
-          shadow = if (contentColor == Color.White) {
-            Shadow(Color(0x991E3A5F), Offset(0f, 1.2f), 2f)
+          shadow = if (useLightTextShadow) {
+            Shadow(Color(0xEE881337), Offset(0f, 1.4f), 3f)
           } else {
-            Shadow.None
+            Shadow(Color(0xDDFFFFFF), Offset(0f, 0.9f), 1.5f)
           },
         ),
         maxLines = 1,

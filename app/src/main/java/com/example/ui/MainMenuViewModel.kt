@@ -202,7 +202,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
           towerSlots = starterTower,
           shopOffers = offers,
           luckyCalloutItem = offers.filterNotNull().maxByOrNull { o -> o.cost }?.name ?: "Hololive Relic",
-          statusBanner = "3x3 Tower ready! Tap any shelf item to buy.",
+          statusBanner = "Tap an item for details, or its price to buy.",
         ),
       )
     }

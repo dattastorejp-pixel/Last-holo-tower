@@ -316,9 +316,9 @@ private fun MatchHistoryRow(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-      HistoryMiniStat(icon = Icons.Filled.WbSunny, tint = IdolGold, value = "${entry.day}")
-      HistoryMiniStat(icon = Icons.Filled.EmojiEvents, tint = IdolGoldHighlight, value = "${entry.wins}")
-      HistoryMiniStat(icon = Icons.Filled.Favorite, tint = IdolCrimson, value = "${entry.hearts}")
+      HistoryMiniStat(iconRes = R.drawable.ic_expo_sun, value = "${entry.day}")
+      HistoryMiniStat(iconRes = R.drawable.ic_expo_trophy, value = "${entry.wins}")
+      HistoryMiniStat(iconRes = R.drawable.ic_expo_heart, value = "${entry.hearts}")
     }
 
     // Perk Column
@@ -343,11 +343,11 @@ private fun MatchHistoryRow(
           .clickable(onClick = onTapPerk),
         contentAlignment = Alignment.Center,
       ) {
-        Icon(
-          imageVector = Icons.Filled.AutoAwesome,
+        Image(
+          painter = painterResource(id = R.drawable.ic_expo_star),
           contentDescription = "Perk",
-          tint = HoloCyanBright,
-          modifier = Modifier.size(14.dp),
+          contentScale = ContentScale.Fit,
+          modifier = Modifier.size(17.dp),
         )
       }
     }
@@ -357,12 +357,21 @@ private fun MatchHistoryRow(
       onClick = onToggleFavorite,
       modifier = Modifier.testTag("history_favorite_button_${entry.id}"),
     ) {
-      Icon(
-        imageVector = if (entry.isFavorite) Icons.Filled.Star else Icons.Outlined.StarOutline,
-        contentDescription = if (entry.isFavorite) "Remove from favourites" else "Add to favourites",
-        tint = if (entry.isFavorite) IdolGold else StarlightMuted,
-        modifier = Modifier.size(24.dp),
-      )
+      if (entry.isFavorite) {
+        Image(
+          painter = painterResource(id = R.drawable.ic_expo_star),
+          contentDescription = "Remove from favourites",
+          contentScale = ContentScale.Fit,
+          modifier = Modifier.size(24.dp),
+        )
+      } else {
+        Icon(
+          imageVector = Icons.Outlined.StarOutline,
+          contentDescription = "Add to favourites",
+          tint = StarlightMuted,
+          modifier = Modifier.size(24.dp),
+        )
+      }
     }
   }
 }
@@ -413,15 +422,19 @@ private fun HistoryTowerSlotItem(
 
 @Composable
 private fun HistoryMiniStat(
-  icon: androidx.compose.ui.graphics.vector.ImageVector,
-  tint: Color,
+  @androidx.annotation.DrawableRes iconRes: Int,
   value: String,
 ) {
   Row(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(2.dp),
   ) {
-    Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(13.dp))
+    Image(
+      painter = painterResource(id = iconRes),
+      contentDescription = null,
+      contentScale = ContentScale.Fit,
+      modifier = Modifier.size(16.dp),
+    )
     Text(
       text = value,
       style = MaterialTheme.typography.labelLarge.copy(
