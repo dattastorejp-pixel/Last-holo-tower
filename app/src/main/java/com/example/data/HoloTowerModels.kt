@@ -22,6 +22,12 @@ enum class CollectionTab(val title: String) {
 }
 
 enum class ItemRarityTier(val stars: Int, val label: String, val color: Color) {
+  COMMON(1, "★", Color(0xFF94A3B8)),
+  UNCOMMON(2, "★★", Color(0xFF4ADE80)),
+  RARE(3, "★★★", Color(0xFF60A5FA)),
+  EPIC(4, "★★★★", Color(0xFFC084FC)),
+  LEGENDARY(5, "★★★★★", Color(0xFFFACC15)),
+  // Legacy values remain readable for already-authored catalogue entries during migration.
   ONE_SILVER(1, "★", Color(0xFF94A3B8)),
   ONE_GOLD(1, "★", Color(0xFFFACC15)),
   TWO_PURPLE(2, "★★", Color(0xFFC084FC)),
