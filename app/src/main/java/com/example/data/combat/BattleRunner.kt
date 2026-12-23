@@ -158,32 +158,5 @@ object BattleRunner {
         )
     }
 
-    private fun guessAbility(text: String): String {
-        val t = text.lowercase()
-        return when {
-            t.contains("shield") && t.contains("mascot") -> "adjacent_type_count_shield"
-            t.contains("shock") -> "self_and_enemy_shock_ramp"
-            t.contains("crit") && t.contains("damage") -> "self_damage_on_crit"
-            t.contains("burn") && (t.contains("non-crit") || t.contains("noncrit")) -> "chance_self_burn_on_non_crit"
-            t.contains("above") && t.contains("crit") -> "buff_item_above_crit_chance"
-            t.contains("poison") && t.contains("self") -> "enemy_poison_ramp_and_chance_self_poison"
-            t.contains("mascot") && t.contains("heal") -> "left_mascot_self_heal_ramp"
-            t.contains("bleed") && t.contains("crit") -> "bleed_on_crit"
-            t.contains("lifesteal") -> "self_lifesteal_ramp"
-            t.contains("poison") -> "flat_self_poison"
-            t.contains("block") -> "on_trigger_gain_block"
-            t.contains("magic") && t.contains("poison") -> "left_magic_enemy_poison"
-            t.contains("heal") && t.contains("poison") -> "heal_per_enemy_poison"
-            t.contains("charge") && t.contains("right") -> "restore_right_charge"
-            t.contains("gold") -> "gain_gold"
-            t.contains("weapon") && t.contains("shield") -> "shield_if_side_weapon"
-            t.contains("burn") && t.contains("tag") -> "burn_per_adjacent_tag"
-            t.contains("cooldown") -> "reduce_own_remaining_cooldown"
-            t.contains("left") && t.contains("damage") -> "buff_left_item_damage"
-            t.contains("bottom") && t.contains("mascot") -> "bottom_mascot_multicast"
-            t.contains("magic") && t.contains("side") -> "heal_if_side_magic"
-            t.contains("consumable") -> "consumable_add_stats"
-            else -> "on_trigger_gain_block"
-        }
-    }
+
 }
