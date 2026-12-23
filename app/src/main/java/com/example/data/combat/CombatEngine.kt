@@ -466,7 +466,13 @@ class CombatEngine {
             "adjacent_type_count_shield" -> {
                 var matching = 0
                 val reqType = item.ability.extra["required_item_type"]?.toString() ?: "Mascot"
-                for (neighbor in listOf(slot - 3, slot - 1, slot + 1, slot + 3)) {
+                val configuredPositions = item.ability.extra["positions"] as? List<*>
+                val neighbors = if (configuredPositions.isNullOrEmpty()) {
+                    resolvePositions("adjacent", slot)
+                } else {
+                    configuredPositions.flatMap { resolvePositions(it.toString(), slot) }
+                }.distinct().sorted()
+                for (neighbor in neighbors) {
                     if (isValidAdjacent(slot, neighbor) && slotHasType(ownSide, neighbor, reqType)) {
                         matching++
                     }
