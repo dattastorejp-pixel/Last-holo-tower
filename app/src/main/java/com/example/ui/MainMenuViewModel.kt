@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.CollectionTab
 import com.example.data.HoloPackCatalog
 import com.example.data.ItemRarityTier
+import com.example.data.UnitTag
 import com.example.data.MatchMode
 import com.example.data.OshiCrestPreset
 import com.example.data.ServerRegion
@@ -99,6 +100,7 @@ data class ShopUiState(
   val luckPercent: Int = 1,
   val rerollCost: Int = 3,
   val rerollsThisShop: Int = 0,
+  val selectedUnitTags: Set<UnitTag> = setOf(),
   val xpCost: Int = 4,
   val isFrozen: Boolean = false,
   val isEndlessMode: Boolean = false,
@@ -135,6 +137,8 @@ data class MainMenuUiState(
   val particlesEnabled: Boolean = true,
   val activeModeLobby: MatchMode? = null,
   val showShopScreen: Boolean = false,
+  val showUnitTagSelection: Boolean = false,
+  val showTraitSelection: Boolean = false,
   val showBattleScreen: Boolean = false,
   val isYagooBossBattle: Boolean = false,
   val previousRunEndReason: RunEndReason? = null,
@@ -206,6 +210,100 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
+  fun openUnitTagSelection() {
+    _uiState.update {
+      it.copy(
+        showUnitTagSelection = true,
+        showShopScreen = false,
+        showCollectionScreen = false,
+        showHistoryScreen = false,
+        showBattleScreen = false,
+        activePlaceholder = null,
+        selectedItemDetail = null,
+        showQuitConfirm = false,
+        activeModeLobby = null,
+      )
+    }
+  }
+
+  fun openTraitSelection() {
+    _uiState.update {
+      it.copy(
+        showTraitSelection = true,
+        showShopScreen = false,
+        activePlaceholder = null,
+        selectedItemDetail = null,
+        showQuitConfirm = false,
+        activeModeLobby = null,
+        showBattleScreen = false,
+      )
+    }
+  }
+
+  fun toggleUnitTag(tag: UnitTag) {
+    _uiState.update { state ->
+      val current = state.shopState.selectedUnitTags
+      val updated = if (tag in current) {
+        current - tag
+      } else if (current.size < UnitTagCatalog.maxTags) {
+        current + tag
+      } else {
+        current
+      }
+      state.copy(
+        shopState = state.shopState.copy(selectedUnitTags = updated),
+      )
+    }
+  }
+
+  fun openShopFromLobby() {
+    val state = _uiState.value
+    _uiState.update {
+      it.copy(
+        showUnitTagSelection = false,
+        showTraitSelection = false,
+      )
+    }
+    val mode = state.activeModeLobby ?: MatchMode.CASUAL
+    val pool = filteredItemPool(state.items, state.selectedPackIds)
+    val offers = rollOffers(pool, count = 7)
+    val starterTower = List(9) { idx ->
+      when (idx) {
+        0 -> pool.getOrNull(0)?.let { OwnedItem(it, currentItemPrice(it.cost, 1)) }
+        1 -> pool.getOrNull(1)?.let { OwnedItem(it, currentItemPrice(it.cost, 1)) }
+        else -> null
+      }
+    }
+    _uiState.update {
+      it.copy(
+        showShopScreen = true,
+        showBattleScreen = false,
+        isYagooBossBattle = false,
+        previousRunEndReason = null,
+        playerDamageDealtToBoss = 0,
+        battleOutcome = BattleOutcome.NONE,
+        showBattleOutcomeSelector = false,
+        runEndReason = null,
+        activePlaceholder = null,
+        selectedItemDetail = null,
+        activeModeLobby = null,
+        shopState = ShopUiState(
+          mode = mode,
+          day = 1,
+          gold = 65,
+          income = 55,
+          rerollsThisShop = 0,
+          consumableInventory = emptyList(),
+          selectedUnitTags = state.shopState.selectedUnitTags,
+          towerSlots = starterTower,
+          shopOffers = offers,
+          luckyCalloutItem = offers.filterNotNull().maxByOrNull { o -> o.cost }?.name ?: "Hololive Relic",
+          statusBanner = "Tap an item for details, or its price to buy.",
+        ),
+      )
+    }
+  }
+
   fun enterShopFromLobby() {
     val state = _uiState.value
     val mode = state.activeModeLobby ?: MatchMode.CASUAL
@@ -237,6 +335,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
           income = 55,
           rerollsThisShop = 0,
           consumableInventory = emptyList(),
+          selectedUnitTags = state.shopState.selectedUnitTags,
           towerSlots = starterTower,
           shopOffers = offers,
           luckyCalloutItem = offers.filterNotNull().maxByOrNull { o -> o.cost }?.name ?: "Hololive Relic",
@@ -858,6 +957,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
           day = nextDay,
           rerollsThisShop = 0,
           consumableInventory = emptyList(),
+          selectedUnitTags = state.shopState.selectedUnitTags,
           gold = shop.gold + shop.income,
           isFrozen = false,
           shopOffers = nextOffers,
@@ -870,6 +970,18 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
 
   private fun filteredItemPool(all: List<GameItemEntity>, selectedPackIds: Set<String>): List<GameItemEntity> {
     if (all.isEmpty()) return emptyList()
+    
+    // If unit tags are selected, filter by unit tag instead of packs
+    val selectedTags = shopState.selectedUnitTags
+    if (selectedTags.isNotEmpty()) {
+      val tagCodes = selectedTags.map { it.code }.toSet()
+      val filtered = all.filter { item ->
+        val legacyTag = item.tags
+        UnitTagCatalog.legacyTagToCode(legacyTag) in tagCodes
+      }
+      return filtered.ifEmpty { all }
+    }
+    
     val filtered = if (selectedPackIds.isEmpty()) {
       all
     } else {

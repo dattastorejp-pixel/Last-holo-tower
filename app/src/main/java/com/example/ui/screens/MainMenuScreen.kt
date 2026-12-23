@@ -111,6 +111,22 @@ fun MainMenuScreen(
     return
   }
 
+  if (uiState.showUnitTagSelection) {
+    UnitTagSelectionScreen(
+      uiState = uiState,
+      viewModel = viewModel,
+    )
+    return
+  }
+
+  if (uiState.showTraitSelection) {
+    TraitSelectionScreen(
+      uiState = uiState,
+      viewModel = viewModel,
+    )
+    return
+  }
+
   val activeMode = uiState.activeModeLobby
   if (activeMode != null) {
     ModeLobbyScreen(

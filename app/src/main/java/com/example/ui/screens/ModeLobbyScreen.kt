@@ -269,7 +269,7 @@ fun ModeLobbyScreen(
               .fillMaxWidth()
               .minimumInteractiveComponentSize()
               .clip(RoundedCornerShape(16.dp))
-              .clickable { viewModel.enterShopFromLobby() }
+              .clickable { viewModel.openUnitTagSelection() }
               .testTag("lobby_start_button"),
             contentAlignment = Alignment.Center,
           ) {
