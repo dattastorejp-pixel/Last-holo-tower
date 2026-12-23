@@ -1031,16 +1031,19 @@ private fun ExpoShopOfferCard(
   modifier: Modifier = Modifier,
 ) {
   val (topBg, botBg, rimColor, ribbonColor, showStar) = when (item.rarityTier) {
-    ItemRarityTier.THREE_CRIMSON -> OfferStyle(
+    ItemRarityTier.THREE_CRIMSON, ItemRarityTier.LEGENDARY -> OfferStyle(
       Color(0xFFFFF0F4), Color(0xFFF9A8BC), Color(0xFFCF5673), Color(0xFFE11D48), true,
     )
-    ItemRarityTier.TWO_PURPLE -> OfferStyle(
+    ItemRarityTier.TWO_PURPLE, ItemRarityTier.EPIC -> OfferStyle(
       Color(0xFFF7F1FF), Color(0xFFD2AEF8), Color(0xFF9355D4), Color(0xFF7E22CE), true,
     )
-    ItemRarityTier.ONE_GOLD -> OfferStyle(
+    ItemRarityTier.ONE_GOLD, ItemRarityTier.UNCOMMON -> OfferStyle(
       Color(0xFFFFFBE6), Color(0xFFFCE08D), Color(0xFFD29A2A), Color(0xFFD97706), true,
     )
-    ItemRarityTier.ONE_SILVER -> OfferStyle(
+    ItemRarityTier.RARE -> OfferStyle(
+      Color(0xFFEAF5FF), Color(0xFF9CCCF1), Color(0xFF438EC8), Color(0xFF2563EB), true,
+    )
+    ItemRarityTier.ONE_SILVER, ItemRarityTier.COMMON -> OfferStyle(
       Color(0xFFFAFDFF), Color(0xFFD8E6F4), Color(0xFF7F9EB9), Color(0xFFEA580C), false,
     )
   }
