@@ -14,6 +14,9 @@ interface ItemDao {
   @Query("SELECT * FROM items WHERE packId = :packId OR secondaryPackId = :packId ORDER BY id ASC")
   fun getItemsForPack(packId: String): Flow<List<GameItemEntity>>
 
+  @Query("DELETE FROM items")
+  suspend fun clearAll()
+
   @Query("SELECT COUNT(*) FROM items")
   suspend fun getItemCount(): Int
 
