@@ -1240,6 +1240,15 @@ class CombatEngine {
         return log.toList()
     }
 
+    fun getTemporaryBonusStats(side: Int): Map<Int, Map<String, Double>> {
+        val items = towers.getOrNull(side)?.items ?: return emptyMap()
+        return items.mapIndexedNotNull { slot, item ->
+            item?.temporaryBonusStats
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { slot to it.toMap() }
+        }.toMap()
+    }
+
     fun getTowerSnapshot(side: Int): TowerSnapshot {
         if (side < 0 || side >= towers.size) {
             return TowerSnapshot(0.0, 0.0, 0.0, emptyMap())
