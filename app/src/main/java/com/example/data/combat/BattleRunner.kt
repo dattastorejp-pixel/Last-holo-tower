@@ -3,6 +3,7 @@ package com.example.data.combat
 import com.example.data.TraitModifiers
 import com.example.data.db.GameItemEntity
 import com.example.data.db.OwnedItem
+import com.example.data.UnitTagCatalog
 import com.example.ui.BattleOutcome
 import com.example.ui.ShopUiState
 import kotlin.math.ceil
@@ -129,11 +130,8 @@ object BattleRunner {
             lifesteal = (entity.lifesteal ?: 0).toDouble(),
         )
 
-        val ability = CombatAbility(
-            effectType = guessAbility(entity.ability),
-            trigger = "on_activate",
-            extra = mapOf(),
-        )
+        val ability = CombatAbilityData.fromEntity(entity)
+            ?: CombatAbilityData.fromLegacyDescription(entity.ability, entity.abilityTrigger)
         val charges = entity.charge ?: -1
 
         val allTypes = mutableListOf<String>()
@@ -143,7 +141,7 @@ object BattleRunner {
         return CombatItem(
             itemId = owned.entity.drawableKey,
             name = entity.name,
-            unitTag = entity.tags,
+            unitTag = UnitTagCatalog.unitTagsForPack(entity.packId, entity.secondaryPackId, entity.tags).singleOrNull()?.code ?: entity.tags,
             itemTypes = allTypes.distinct(),
             rarity = entity.rarityTierName,
             cost = entity.cost,
