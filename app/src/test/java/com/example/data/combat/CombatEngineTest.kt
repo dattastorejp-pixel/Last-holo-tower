@@ -771,4 +771,42 @@ class CombatEngineTest {
     assertEquals(3, engine.getTowerSnapshot(1).ailments["poison"])
   }
 
+
+  @Test
+  fun `nested chain branches can exceed ten thousand resolutions without a gameplay cap`() {
+    val engine = CombatEngine()
+    val chainCondition = listOf(mapOf("trigger_count" to 6000, "operator" to "<="))
+    val itemA = item("chain_a", damage = 0.0, cooldown = 1.0, abilityEffect = "gain_self_stat").copy(
+      ability = CombatAbility(
+        effectType = "gain_self_stat",
+        duration = "permanent",
+        extra = mapOf(
+          "stat_name" to "damage",
+          "amount" to 1.0,
+          "conditions" to chainCondition,
+          "chain_targets" to listOf(1),
+        ),
+      )
+    )
+    val itemB = item("chain_b", damage = 0.0, cooldown = 999.0, abilityEffect = "gain_self_stat").copy(
+      ability = CombatAbility(
+        effectType = "gain_self_stat",
+        duration = "permanent",
+        extra = mapOf(
+          "stat_name" to "damage",
+          "amount" to 1.0,
+          "conditions" to chainCondition,
+          "chain_targets" to listOf(0),
+        ),
+      )
+    )
+    val enemy = item("chain_dummy", damage = 0.0, cooldown = 999.0)
+
+    val result = engine.startBattle(listOf(itemA, itemB), listOf(enemy), playerMaxHp = 1000.0)
+    val totalChainBuff = (result.permanentBonusesBySlot[0]?.get("damage") ?: 0.0) +
+      (result.permanentBonusesBySlot[1]?.get("damage") ?: 0.0)
+
+    assertTrue("Expected more than 10,000 chain resolutions, got $totalChainBuff", totalChainBuff > 11_000.0)
+  }
+
 }
