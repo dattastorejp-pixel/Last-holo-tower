@@ -392,8 +392,8 @@ class CombatEngineTest {
     engine.step(1.05)
 
     // Enemy took 115.0 (single +15% bonus -> 885.0, NOT 132.25).
-    // Player gained +1 default block from on_trigger_gain_block then took unbuffed 100.0 enemy hit -> 901.0 HP.
-    assertEquals(901.0, engine.getTowerSnapshot(0).hp, 0.01)
+    // Empty catalogue abilities are no-ops; player takes the full unbuffed 100.0 hit.
+    assertEquals(900.0, engine.getTowerSnapshot(0).hp, 0.01)
     assertEquals(885.0, engine.getTowerSnapshot(1).hp, 0.01)
   }
 
@@ -692,8 +692,8 @@ class CombatEngineTest {
   @Test
   fun `lethal burn tick stops before the opposing tower tick`() {
     val engine = CombatEngine()
-    val player = item("player_burn", cooldown = 1.0).copy(baseStats = CombatStats(cooldown = 1.0, burn = 1))
-    val enemy = item("enemy_burn", cooldown = 1.0).copy(baseStats = CombatStats(cooldown = 1.0, burn = 1))
+    val player = item("player_burn", cooldown = 1.0, abilityEffect = "none").copy(baseStats = CombatStats(cooldown = 1.0, burn = 1))
+    val enemy = item("enemy_burn", cooldown = 1.0, abilityEffect = "none").copy(baseStats = CombatStats(cooldown = 1.0, burn = 1))
 
     engine.beginBattle(listOf(player), listOf(enemy), playerMaxHp = 1.0, enemyMaxHp = 1.0)
     engine.step(2.05)
