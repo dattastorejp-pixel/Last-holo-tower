@@ -737,7 +737,7 @@ class CombatEngineTest {
   @Test
   fun `permanent charge increases are returned with the target item instance`() {
     val engine = CombatEngine()
-    val charger = item("charger", cooldown = 1.0, abilityEffect = "change_charge").copy(
+    val charger = item("charger", cooldown = 1.0, charge = 1, abilityEffect = "change_charge").copy(
       ability = CombatAbility(
         effectType = "change_charge",
         target = "right",
