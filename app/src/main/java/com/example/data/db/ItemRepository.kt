@@ -15,11 +15,10 @@ class ItemRepository(
   val allItems: Flow<List<GameItemEntity>> = itemDao.getAllItems()
 
   suspend fun ensureSeeded() = withContext(Dispatchers.IO) {
-    if (itemDao.getItemCount() == 0) {
-      val parsed = parseCsvFromAssets(context)
-      if (parsed.isNotEmpty()) {
-        itemDao.insertAll(parsed)
-      }
+    val parsed = parseCsvFromAssets(context)
+    if (parsed.isNotEmpty()) {
+      itemDao.clearAll()
+      itemDao.insertAll(parsed)
     }
   }
 
@@ -68,7 +67,7 @@ class ItemRepository(
         }
 
         GameItemEntity(
-          id = index + 1,
+          id = stableItemId(name),
           name = name,
           drawableKey = "img_${slug}_placeholder",
           damage = padded[1].trim().toIntOrNull(),
@@ -95,6 +94,18 @@ class ItemRepository(
           abilityDataJson = abilityDataJson,
         )
       }
+    }
+
+    /**
+     * Stable FNV-1a catalogue key. Unlike a row index, this survives CSV insertions
+     * and reordering. Current catalogue names are ASCII and collision-checked in tests.
+     */
+    private fun stableItemId(name: String): Int {
+      var hash = 0x811C9DC5.toInt()
+      name.lowercase().forEach { character ->
+        hash = (hash xor character.code) * 0x01000193
+      }
+      return (hash and 0x7FFFFFFF).coerceAtLeast(1)
     }
 
     private fun resolvePackIds(tags: String, name: String): Pair<String, String?> {
