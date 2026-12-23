@@ -731,4 +731,24 @@ class CombatEngineTest {
     assertTrue("Overtime should determine the result", result.reason.contains("Overtime") || result.reason.contains("Both towers"))
   }
 
+
+  @Test
+  fun `permanent charge increases are returned with the target item instance`() {
+    val engine = CombatEngine()
+    val charger = item("charger", cooldown = 1.0, abilityEffect = "change_charge").copy(
+      ability = CombatAbility(
+        effectType = "change_charge",
+        target = "right",
+        duration = "permanent",
+        extra = mapOf("position" to "right", "amount" to 1),
+      )
+    )
+    val receiver = item("receiver", damage = 100.0, cooldown = 1.0, charge = 1)
+    val enemy = item("dummy", damage = 0.0, cooldown = 999.0)
+
+    val result = engine.startBattle(listOf(charger, receiver), listOf(enemy), playerMaxHp = 1000.0)
+
+    assertEquals(1.0, result.permanentBonusesBySlot[1]?.get("charge") ?: 0.0, 0.001)
+  }
+
 }
