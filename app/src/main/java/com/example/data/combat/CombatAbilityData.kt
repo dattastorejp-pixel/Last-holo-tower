@@ -75,6 +75,7 @@ object CombatAbilityData {
             text.contains("give") && text.contains("shield") && text.contains("adjacent") && itemType != null -> "buff_adjacent_type_stat"
             text.contains("inflict") && ailment != null && text.contains("adjacent") && itemType != null -> "ailment_if_adjacent_type"
             text.contains("inflict") && ailment != null && itemType != null && (text.contains("left") || text.contains("right")) -> "ailment_if_position_type"
+            text.contains("gain") && text.contains("shield") && text.contains("bottom") && text.contains("left") && text.contains("right") && itemType != null -> "adjacent_type_count_shield"
             text.contains("gain") && text.contains("shield") && text.contains("adjacent") && itemType != null -> "gain_block_if_adjacent_type"
             text.contains("gain") && text.contains("shield") && itemType != null && position != "self" -> "gain_block_if_position_type"
             text.contains("gain") && (text.contains("damage") || text.contains("crit") || text.contains("multicast") || text.contains("heal")) && itemType != null && position != "self" -> "gain_stat_if_position_type"
@@ -180,7 +181,12 @@ object CombatAbilityData {
                 extra["unit_tag"] = "JP: Gen 4"
                 extra["burn_per_matching_item"] = amount
             }
-            "adjacent_type_count_shield" -> extra["shield_per_matching_item"] = amount
+            "adjacent_type_count_shield" -> {
+                extra["shield_per_matching_item"] = amount
+                if (text.contains("bottom") && text.contains("left") && text.contains("right")) {
+                    extra["positions"] = listOf("below", "left", "right")
+                }
+            }
             "left_mascot_self_heal_ramp" -> extra["heal_bonus_each_trigger"] = amount
         }
         return CombatAbility(effectType = effect, trigger = trigger, extra = extra)
