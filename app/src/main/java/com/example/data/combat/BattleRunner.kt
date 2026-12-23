@@ -128,6 +128,7 @@ object BattleRunner {
             shield = (entity.shield ?: 0).toDouble(),
             heal = (entity.heal ?: 0).toDouble(),
             lifesteal = (entity.lifesteal ?: 0).toDouble(),
+            critResistance = (entity.critResistance ?: 0).toDouble(),
         )
 
         val ability = CombatAbilityData.fromEntity(entity)
