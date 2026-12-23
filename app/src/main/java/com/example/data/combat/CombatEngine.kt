@@ -560,7 +560,7 @@ class CombatEngine {
             "heal_per_enemy_poison" -> {
                 val poisonCount = towers[enemySide].ailments[Ailment.POISON] ?: 0
                 val healPerStack = item.ability.extra["heal_per_stack"]?.toString()?.toDoubleOrNull() ?: 2.0
-                val maxHeal = item.ability.extra["maximum_heal"]?.toString()?.toDoubleOrNull() ?: 6.0
+                val maxHeal = item.ability.extra["maximum_heal"]?.toString()?.toDoubleOrNull() ?: Double.POSITIVE_INFINITY
                 val extraHeal = min(poisonCount * healPerStack, maxHeal)
                 heal(ownSide, extraHeal)
             }
