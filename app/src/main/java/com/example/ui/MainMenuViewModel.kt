@@ -21,6 +21,9 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.example.data.combat.BattleRunner
+import com.example.data.combat.BattleRunner.BattleOutcomeDelta
+
 import kotlin.random.Random
 
 enum class BattleOutcome {
@@ -944,4 +947,78 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
     val nextIdx = (regions.indexOf(_uiState.value.serverRegion) + 1) % regions.size
     _uiState.update { it.copy(serverRegion = regions[nextIdx]) }
   }
+
+
+  fun runCombatFromShop() {
+    val state = _uiState.value
+    val shop = state.shopState
+
+    val delta = BattleRunner.runBattle(
+      towerSlots = shop.towerSlots,
+      day = shop.day,
+      level = shop.level,
+      currentGold = shop.gold,
+      currentXp = shop.xp,
+      currentMaxXp = shop.maxXp,
+      currentLevel = shop.level,
+      currentMaxTowerHp = shop.maxTowerHp,
+      currentWins = shop.wins,
+      currentHearts = shop.hearts,
+      currentIncome = shop.income,
+      maxWins = shop.maxWins,
+      isEndlessMode = shop.isEndlessMode
+    )
+
+    val nextXp = shop.xp + delta.xpGained
+    var newLevel = shop.level
+    var remXp = nextXp
+    var newMaxHp = shop.maxTowerHp
+    var leveledUp = false
+    while (remXp >= newLevel * 4 + 56) {
+      remXp -= (newLevel * 4 + 56)
+      newLevel++
+      leveledUp = true
+      newMaxHp += 350
+    }
+    // apply boss/ability max HP changes from engine (newMaxTowerHp reflects engine state)
+    newMaxHp = delta.newMaxTowerHp.coerceAtLeast(newMaxHp)
+
+    val nextWins = if (delta.outcome == BattleOutcome.VICTORY) {
+      if (shop.isEndlessMode) shop.wins + 1 else (shop.wins + 1).coerceAtMost(shop.maxWins)
+    } else shop.wins
+
+    val nextHearts = if (delta.outcome == BattleOutcome.DEFEAT) (shop.hearts - 1).coerceAtLeast(0) else shop.hearts
+
+    val isEndlessUnlocked = !shop.isEndlessMode && nextWins >= shop.maxWins
+
+    _uiState.update {
+      it.copy(
+        showBattleScreen = true,
+        battleOutcome = delta.outcome,
+        shopState = shop.copy(
+          gold = shop.gold + delta.goldChange,
+          xp = remXp,
+          level = newLevel,
+          maxXp = if (leveledUp) newLevel * 4 + 56 else shop.maxXp,
+          towerHp = newMaxHp,
+          maxTowerHp = newMaxHp,
+          wins = nextWins,
+          hearts = nextHearts,
+          statusBanner = "${delta.outcome.toString().capitalize()} in ${delta.durationSeconds.toInt()}s.",
+        ),
+      )
+    }
+
+    // If endless unlocked, signal run end so summary offers endless choice
+    if (isEndlessUnlocked) {
+      _uiState.update {
+        it.copy(
+          runEndReason = com.example.ui.RunEndReason.TEN_WINS,
+          battleOutcome = BattleOutcome.NONE,
+        )
+      }
+    }
+  }
+
 }
+

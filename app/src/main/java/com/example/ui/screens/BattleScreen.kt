@@ -290,7 +290,7 @@ fun BattleScreen(
             aspectRatio = 467f / 184f,
             height = if (compact) 54.dp else 66.dp,
             testTag = "battle_fight_button",
-            onClick = { viewModel.openBattleOutcomeSelector() },
+            onClick = { viewModel.runCombatFromShop() },
             modifier = Modifier.align(Alignment.Center),
           )
         } else {

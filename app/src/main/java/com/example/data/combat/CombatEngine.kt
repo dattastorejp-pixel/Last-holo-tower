@@ -1,0 +1,924 @@
+package com.example.data.combat
+
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Holo-Siege combat engine ported to Kotlin.
+ * Simulates a 60s auto-battle with 0.01s tick step, Battle Start/End priority,
+ * overtime, Multicast, Charges, ailments, crits, healing, lifesteal, block, overcap.
+ */
+
+class CombatEngine {
+
+    // ---------- configuration ----------
+    private const val BATTLE_SECONDS = 60.0
+    private const val STEP_SECONDS = 0.01
+    private const val MAX_CHAIN_BUDGET = 10_000
+
+    // ---------- state ----------
+    private var elapsed = 0.0
+    private var nextAilmentTick = 1.0
+    private var overtime = false
+    private var overtimeElapsed = 0.0
+    private var overtimeRatePercent = 1.0
+    private var overtimeTickCount = 0
+    private var finished = false
+    private var battleStartResolved = false
+    private var battleEndStarted = false
+    private var winner = ""
+    private var finishReason = ""
+    private val towers = mutableListOf<TowerCombatState>()
+    private var chainResolutionsThisEvent = 0
+    private val chainQueue = mutableListOf<ChainBranch>()
+    private var resolvingChain = false
+    private val log = mutableListOf<CombatEvent>()
+
+    // ---------- public entry ----------
+    fun startBattle(
+        playerItems: List<CombatItem>,
+        enemyItems: List<CombatItem>,
+        playerMaxHp: Double = 800.0
+    ): BattleResult {
+        reset()
+        randomize()
+        val playerTower = makeTower("PLAYER", playerItems, playerMaxHp)
+        val enemyTower = makeTower("ENEMY", enemyItems, playerMaxHp)
+        towers.add(playerTower)
+        towers.add(enemyTower)
+        log(0.0, "BATTLE START", 0, "start")
+        log(0.0, "Enemy Siege deployed", 1, "start")
+
+        // advance until finished using a fixed timestep
+        var remaining = 1000.0 // safety cap: max 1000s total
+        while (remaining > 0.0 && !finished) {
+            val step = min(STEP_SECONDS, remaining)
+            remaining -= step
+            advance(step)
+        }
+
+        finishIfNotFinished()
+
+        return BattleResult(
+            winner = winner,
+            reason = finishReason,
+            durationSeconds = elapsed,
+            battleLog = log.map { "T${it.time.toInt().toString().padStart(3, '0')}s [${if (it.side == 0) "P" else "E"}] ${it.message}" },
+            playerGoldGained = towers[0].goldGained,
+            permanentBonuses = towers[0].items
+                .filterNotNull()
+                .associate { it.itemId to it.permanentBonusStats.toMap() }
+                .filter { it.second.isNotEmpty() }
+        )
+    }
+
+    // ---------- internal simulation ----------
+
+    private fun reset() {
+        elapsed = 0.0
+        nextAilmentTick = 1.0
+        overtime = false
+        overtimeElapsed = 0.0
+        overtimeRatePercent = 1.0
+        overtimeTickCount = 0
+        finished = false
+        battleStartResolved = false
+        battleEndStarted = false
+        winner = ""
+        finishReason = ""
+        towers.clear()
+        chainResolutionsThisEvent = 0
+        chainQueue.clear()
+        resolvingChain = false
+        log.clear()
+    }
+
+    private fun makeTower(name: String, items: List<CombatItem>, initialMaxHp: Double): TowerCombatState {
+        val startingMaxHp = max(1.0, initialMaxHp)
+        val tower = TowerCombatState(
+            name = name,
+            maxHp = startingMaxHp,
+            hp = startingMaxHp,
+            items = MutableList(9) { null }
+        )
+        for (i in items.indices) {
+            if (i >= 9) break
+            val item = items[i]
+            tower.items[i] = item.copy(
+                nextActivationAt = max(1.0, item.stat("cooldown")),
+                charges = item.baseStats.charge,
+                maxCharges = item.baseStats.charge,
+                active = item.baseStats.charge != 0,
+                pendingMulticast = 0,
+                shockDelayTotal = 0.0,
+                triggerCount = 0
+            )
+        }
+        return tower
+    }
+
+    private fun advance(delta: Double) {
+        if (finished || towers.size != 2) return
+        var remaining = delta
+        while (remaining > 0.0 && !finished) {
+            val step = min(STEP_SECONDS, remaining)
+            remaining -= step
+            elapsed += step
+
+            if (!overtime && elapsed >= BATTLE_SECONDS) {
+                overtime = true
+                overtimeElapsed = 0.0
+                overtimeRatePercent = 1.0
+            }
+
+            // Battle Start on first tick (>= 1.0s)
+            if (!battleStartResolved && elapsed + 0.0001 >= 1.0) {
+                battleStartResolved = true
+                resolveBattleStart()
+                if (finished) break
+            }
+
+            // Global ailment tick every 1s
+            if (elapsed + 0.0001 >= nextAilmentTick) {
+                resolveAilmentTick()
+                nextAilmentTick += 1.0
+                if (finished) break
+            }
+
+            processAttackEvents()
+            if (finished) break
+
+            if (overtime) {
+                overtimeElapsed += step
+                while (overtimeElapsed + 0.0001 >= 1.0 && !finished) {
+                    overtimeElapsed -= 1.0
+                    overtimeTickCount++
+                    overtimeRatePercent = 1.0 + 5.0 * floor((overtimeTickCount - 1).toDouble() / 10.0)
+                    applyOvertimeTick()
+                }
+            }
+        }
+    }
+
+    private fun processAttackEvents() {
+        for (side in 0 until 2) {
+            for (slot in 0 until 9) {
+                if (finished) return
+                val item = towers[side].items[slot] ?: continue
+                if (item.pendingMulticast > 0) {
+                    if (elapsed + 0.0001 >= item.nextMulticastAt) {
+                        item.shockDelayTotal = 0.0
+                        executeAttack(side, slot, item)
+                        item.pendingMulticast--
+                        item.nextMulticastAt += 0.1
+                        towers[side].items[slot] = item
+                    }
+                } else if (!item.active) {
+                    continue
+                } else if (elapsed + 0.0001 >= item.nextActivationAt) {
+                    startItemActivation(side, slot, item)
+                }
+                if (finished) return
+            }
+        }
+    }
+
+    private fun startItemActivation(side: Int, slot: Int, item: CombatItem) {
+        val cooldown = max(1.0, item.stat("cooldown"))
+        val multicast = max(0, item.stat("multicast").toInt())
+
+        if (item.charges == 0) {
+            item.active = false
+            towers[side].items[slot] = item
+            return
+        }
+        if (item.charges > 0) {
+            item.charges--
+            if (item.charges == 0) item.active = false
+        }
+
+        item.nextActivationAt = elapsed + cooldown
+        item.shockDelayTotal = 0.0
+        item.pendingMulticast = multicast
+        item.nextMulticastAt = elapsed + 0.1
+        executeAttack(side, slot, item)
+        towers[side].items[slot] = item
+    }
+
+    private fun executeAttack(side: Int, slot: Int, item: CombatItem) {
+        val enemySide = 1 - side
+        val abilityType = item.ability.effectType
+        chainResolutionsThisEvent = 0
+        item.triggerCount++
+
+        val critChance = item.stat("crit").coerceIn(0.0, 100.0)
+        val isCritical = rollCrit(critChance)
+        val critMult = critMultiplierFromBonus(item.stat("crit_multiplier_bonus"))
+        var baseDamage = max(0.0, item.stat("damage"))
+        var damage = baseDamage
+        if (isCritical) {
+            damage = baseDamage + (baseDamage * (critMult - 1.0))
+        }
+
+        val dealt = dealDamage(enemySide, damage, bypassBlock = false)
+
+        var poison = max(0, item.stat("poison").toInt())
+        var burn = max(0, item.stat("burn").toInt())
+        var bleed = max(0, item.stat("bleed").toInt())
+        var shock = max(0, item.stat("shock").toInt())
+
+        if (isCritical) {
+            poison = criticalAilmentAmount(poison, critMult)
+            burn = criticalAilmentAmount(burn, critMult)
+            bleed = criticalAilmentAmount(bleed, critMult)
+            shock = criticalAilmentAmount(shock, critMult)
+        }
+
+        if (abilityType != "enemy_poison_ramp_and_chance_self_poison") {
+            addAilment(enemySide, Ailment.POISON, poison)
+        }
+        addAilment(enemySide, Ailment.BURN, burn)
+        if (abilityType != "enemy_bleed_ramp_counter_owned_by_self") {
+            addAilment(enemySide, Ailment.BLEED, bleed)
+        }
+        if (abilityType != "self_and_enemy_shock_ramp") {
+            addAilment(enemySide, Ailment.SHOCK, shock)
+        }
+
+        val heal = item.stat("heal")
+        if (heal >= 0.0) {
+            heal(side, heal)
+        } else {
+            dealDamage(side, abs(heal), bypassBlock = false)
+        }
+
+        val blockAmt = max(0.0, item.stat("shield"))
+        towers[side].block += blockAmt
+
+        val lifestealPct = max(0.0, item.stat("lifesteal"))
+        if (lifestealPct > 0.0 && dealt > 0.0) {
+            heal(side, dealt * lifestealPct / 100.0)
+        }
+
+        // special ability triggers (crit / non-crit)
+        if (isCritical) {
+            if (abilityType == "bleed_on_crit") {
+                addAilment(enemySide, Ailment.BLEED, item.ability.extra["bleed"]?.toString()?.toIntOrNull() ?: 3)
+            }
+            if (abilityType == "self_damage_on_crit") {
+                val bonus = item.ability.extra["damage_bonus"]?.toString()?.toDoubleOrNull() ?: 3.0
+                addBonus(item, "damage", bonus, item.ability.duration)
+            }
+        } else {
+            if (abilityType == "chance_self_burn_on_non_crit" && Random.nextDouble() * 100.0 < item.ability.extra["chance_percent"]?.toString()?.toDoubleOrNull() ?: 5.0) {
+                addAilment(side, Ailment.BURN, item.ability.extra["burn"]?.toString()?.toIntOrNull() ?: 1)
+            }
+        }
+
+        applyActivationAbility(side, enemySide, slot, item, abilityType)
+        towers[side].items[slot] = item
+        checkBattleEnd()
+    }
+
+    private fun applyActivationAbility(
+        ownSide: Int, enemySide: Int, slot: Int, item: CombatItem, abilityType: String, allowChains: Boolean = true
+    ) {
+        if (!conditionsPass(item.ability, towers[ownSide], slot)) return
+
+        when (abilityType) {
+            // ---------- Block / Shield ----------
+            "on_trigger_gain_block" -> {
+                towers[ownSide].block += item.ability.extra["block_bonus"]?.toString()?.toDoubleOrNull() ?: 1.0
+            }
+            "shield_if_side_weapon" -> {
+                if (sideHasType(ownSide, slot, "Weapon")) {
+                    towers[ownSide].block += item.ability.extra["block"]?.toString()?.toDoubleOrNull() ?: 1.0
+                }
+            }
+            "adjacent_type_count_shield" -> {
+                var matching = 0
+                val reqType = item.ability.extra["required_item_type"]?.toString() ?: "Mascot"
+                for (neighbor in listOf(slot + 3, slot - 1, slot + 1)) {
+                    if (isValidAdjacent(slot, neighbor) && slotHasType(ownSide, neighbor, reqType)) {
+                        matching++
+                    }
+                }
+                val perMatch = item.ability.extra["shield_per_matching_item"]?.toString()?.toIntOrNull() ?: 2
+                towers[ownSide].block += matching * perMatch
+            }
+
+            // ---------- Healing ----------
+            "heal_per_enemy_poison" -> {
+                val poisonCount = towers[enemySide].ailments[Ailment.POISON] ?: 0
+                val healPerStack = item.ability.extra["heal_per_stack"]?.toString()?.toDoubleOrNull() ?: 2.0
+                val maxHeal = item.ability.extra["maximum_heal"]?.toString()?.toDoubleOrNull() ?: 6.0
+                val extraHeal = min(poisonCount * healPerStack, maxHeal)
+                heal(ownSide, extraHeal)
+            }
+            "heal_if_side_magic" -> {
+                if (sideHasType(ownSide, slot, "Magic")) {
+                    heal(ownSide, item.ability.extra["heal"]?.toString()?.toDoubleOrNull() ?: 2.0)
+                }
+            }
+            "left_mascot_self_heal_ramp" -> {
+                if (slot % 3 > 0 && slotHasType(ownSide, slot - 1, "Mascot")) {
+                    val bonus = item.ability.extra["heal_bonus_each_trigger"]?.toString()?.toDoubleOrNull() ?: 2.0
+                    addBonus(item, "heal", bonus, item.ability.duration)
+                }
+            }
+            "flat_self_poison" -> {
+                addAilment(ownSide, Ailment.POISON, item.ability.extra["poison"]?.toString()?.toIntOrNull() ?: 1)
+            }
+
+            // ---------- Ailments (Poison / Burn / Bleed / Shock) ----------
+            "left_magic_enemy_poison" -> {
+                addAilment(enemySide, Ailment.POISON, item.ability.extra["enemy_poison"]?.toString()?.toIntOrNull() ?: 3)
+            }
+            "enemy_poison_ramp_and_chance_self_poison" -> {
+                val poisonAmt = item.stat("poison").toInt() + item.triggerCount - 1
+                addAilment(enemySide, Ailment.POISON, poisonAmt)
+                val chance = item.ability.extra["self_poison_chance_percent"]?.toString()?.toDoubleOrNull() ?: 30.0
+                if (Random.nextDouble() * 100.0 < chance) {
+                    val selfPoison = item.ability.extra["self_poison"]?.toString()?.toIntOrNull() ?: 1
+                    addAilment(ownSide, Ailment.POISON, selfPoison)
+                }
+            }
+            "enemy_bleed_ramp_counter_owned_by_self" -> {
+                val bleedAmt = item.stat("bleed").toInt() + item.triggerCount - 1
+                addAilment(enemySide, Ailment.BLEED, bleedAmt)
+            }
+            "self_and_enemy_shock_ramp" -> {
+                val enemyAmount = item.stat("shock").toInt() + item.triggerCount - 1
+                val selfInitial = item.ability.extra["self_initial_shock"]?.toString()?.toIntOrNull() ?: 2
+                val selfAmount = selfInitial + item.triggerCount - 1
+                addAilment(enemySide, Ailment.SHOCK, enemyAmount)
+                addAilment(ownSide, Ailment.SHOCK, selfAmount)
+            }
+            "burn_per_adjacent_tag" -> {
+                val tag = item.ability.extra["unit_tag"]?.toString() ?: "JP: Gen 4"
+                var matching = 0
+                for (pos in listOf("left", "right")) {
+                    val target = adjacentSlot(slot, pos)
+                    if (target >= 0) {
+                        val t = towers[ownSide].items[target]
+                        if (t != null && t.unitTag == tag) matching++
+                    }
+                }
+                val perMatch = item.ability.extra["burn_per_matching_item"]?.toString()?.toIntOrNull() ?: 1
+                addAilment(enemySide, Ailment.BURN, matching * perMatch)
+            }
+            "chance_self_burn_on_non_crit" -> {
+                // handled in executeAttack non-crit branch
+            }
+
+            // ---------- Charges ----------
+            "restore_right_charge" -> {
+                val rightSlot = slot + 1
+                if (slot % 3 < 2 && rightSlot < 9) {
+                    val rightItem = towers[ownSide].items[rightSlot] ?: return
+                    if (rightItem.maxCharges > 0) {
+                        val prev = rightItem.charges
+                        val restore = item.ability.extra["charge_restore"]?.toString()?.toIntOrNull() ?: 1
+                        rightItem.charges = min(rightItem.maxCharges, prev + restore)
+                        rightItem.active = rightItem.charges != 0
+                        if (prev == 0 && rightItem.charges > 0) {
+                            rightItem.nextActivationAt = elapsed + max(1.0, rightItem.stat("cooldown"))
+                            rightItem.pendingMulticast = 0
+                            rightItem.shockDelayTotal = 0.0
+                        }
+                        towers[ownSide].items[rightSlot] = rightItem
+                    }
+                }
+            }
+            "consumable_add_stats" -> {
+                // Consumable: applies permanent stat bonuses to a target item (self or adjacent)
+                // extra keys: stat_name, amount, duration ("run" or "permanent"), target ("self", "left", "right", "above", "below")
+                val targetPos = item.ability.extra["target"]?.toString() ?: "self"
+                val statName = item.ability.extra["stat_name"]?.toString() ?: "damage"
+                val amount = item.ability.extra["amount"]?.toString()?.toDoubleOrNull() ?: 5.0
+                val duration = item.ability.extra["duration"]?.toString() ?: "run"
+
+                val targetSlot = when (targetPos) {
+                    "self" -> slot
+                    "left" -> if (slot % 3 > 0) slot - 1 else -1
+                    "right" -> if (slot % 3 < 2) slot + 1 else -1
+                    "above" -> if (slot >= 3) slot - 3 else -1
+                    "below" -> if (slot < 6) slot + 3 else -1
+                    else -> slot
+                }
+
+                if (targetSlot in 0 until 9) {
+                    val targetItem = towers[ownSide].items[targetSlot]
+                    if (targetItem != null) {
+                        addBonus(targetItem, statName, amount, duration)
+                        towers[ownSide].items[targetSlot] = targetItem
+                    }
+                }
+            }
+
+            // ---------- Multicast / Cooldown ----------
+            "bottom_mascot_multicast" -> {
+                val bottomSlot = slot + 3
+                if (bottomSlot < 9 && slotHasType(ownSide, bottomSlot, "Mascot")) {
+                    val bonus = item.ability.extra["multicast_bonus"]?.toString()?.toDoubleOrNull() ?: 1.0
+                    addBonus(item, "multicast", bonus, item.ability.duration)
+                }
+            }
+            "reduce_own_remaining_cooldown" -> {
+                val reduction = item.ability.extra["cooldown_reduction"]?.toString()?.toDoubleOrNull() ?: 0.3
+                item.nextActivationAt = max(elapsed, item.nextActivationAt - reduction)
+            }
+
+            // ---------- Stat Buffs (temporary or permanent) ----------
+            "buff_left_item_damage" -> {
+                if (slot % 3 > 0) {
+                    addBonusToSlot(ownSide, slot - 1, "damage", item.ability.extra["damage_bonus"]?.toString()?.toDoubleOrNull() ?: 10.0, item.ability.duration)
+                }
+            }
+            "buff_item_above_crit_chance" -> {
+                val above = slot - 3
+                if (above >= 0) {
+                    addBonusToSlot(ownSide, above, "crit", item.ability.extra["crit_chance_bonus"]?.toString()?.toDoubleOrNull() ?: 5.0, item.ability.duration)
+                }
+            }
+            "self_lifesteal_ramp" -> {
+                val bonus = item.ability.extra["lifesteal_bonus_each_trigger"]?.toString()?.toDoubleOrNull() ?: 5.0
+                addBonus(item, "lifesteal", bonus, item.ability.duration)
+            }
+            "self_damage_on_crit" -> {
+                // handled in executeAttack crit branch
+            }
+
+            // ---------- Economy ----------
+            "gain_gold" -> {
+                val gold = item.ability.extra["gold"]?.toString()?.toIntOrNull() ?: 3
+                towers[ownSide].goldGained += gold
+            }
+
+            // ---------- Crit-triggered (handled in executeAttack) ----------
+            "bleed_on_crit" -> {
+                // handled in executeAttack crit branch
+            }
+        }
+
+        checkBattleEnd()
+        if (finished || !allowChains) return
+        resolveChainTargets(ownSide, slot, item)
+    }
+
+    private fun sideHasType(side: Int, slot: Int, itemType: String): Boolean {
+        val left = slot % 3 > 0 && slotHasType(side, slot - 1, itemType)
+        val right = slot % 3 < 2 && slotHasType(side, slot + 1, itemType)
+        return left || right
+    }
+
+    private fun slotHasType(side: Int, slot: Int, itemType: String): Boolean {
+        if (slot < 0 || slot >= 9) return false
+        val item = towers[side].items[slot] ?: return false
+        return item.allItemTypes.contains(itemType)
+    }
+
+    private fun addBonus(item: CombatItem, stat: String, amount: Double, duration: String) {
+        val bonuses = when (duration) {
+            "run", "permanent" -> item.permanentBonusStats
+            else -> item.temporaryBonusStats
+        }
+        bonuses[stat] = (bonuses[stat] ?: 0.0) + amount
+    }
+
+    private fun addBonusToSlot(side: Int, slot: Int, stat: String, amount: Double, duration: String) {
+        if (slot < 0 || slot >= 9) return
+        val target = towers[side].items[slot] ?: return
+        addBonus(target, stat, amount, duration)
+        towers[side].items[slot] = target
+    }
+
+    private fun addAilment(side: Int, ailment: Ailment, amount: Int) {
+        if (amount <= 0) return
+        towers[side].ailments[ailment] = (towers[side].ailments[ailment] ?: 0) + amount
+    }
+
+    private fun dealDamage(side: Int, amount: Double, bypassBlock: Boolean): Double {
+        var dmg = max(0.0, amount)
+        var absorbed = 0.0
+        if (!bypassBlock) {
+            absorbed = min(towers[side].block, dmg)
+            towers[side].block = max(0.0, towers[side].block - absorbed)
+        }
+        val hpDmg = dmg - absorbed
+        towers[side].hp = max(0.0, towers[side].hp - hpDmg)
+        return dmg
+    }
+
+    private fun heal(side: Int, amount: Double, allowOvercap: Boolean = true) {
+        if (amount <= 0.0) return
+        val maxHp = towers[side].maxHp
+        val cap = maxHp * (if (allowOvercap) 1.5 else 1.0)
+        towers[side].hp = min(cap, towers[side].hp + amount)
+    }
+
+    private fun resolveAilmentTick() {
+        // Burn + Bleed combined packet per tower (Block once)
+        for (side in 0 until 2) {
+            val burnStacks = towers[side].ailments[Ailment.BURN] ?: 0
+            val bleedStacks = towers[side].ailments[Ailment.BLEED] ?: 0
+            val combined = burnStacks + bleedStacks
+            if (combined > 0) {
+                dealDamage(side, combined.toDouble(), bypassBlock = false)
+            }
+            towers[side].ailments[Ailment.BURN] = max(0, burnStacks - 1)
+            towers[side].ailments[Ailment.BLEED] = max(0, bleedStacks - 1)
+        }
+        checkBattleEnd()
+        if (finished) return
+
+        // Shock delays every item on the side
+        for (side in 0 until 2) {
+            val shockStacks = towers[side].ailments[Ailment.SHOCK] ?: 0
+            if (shockStacks > 0) {
+                val delay = shockStacks * 0.01
+                for (i in 0 until 9) {
+                    val item = towers[side].items[i] ?: continue
+                    item.nextActivationAt = max(item.nextActivationAt, elapsed) + delay
+                    if (item.pendingMulticast > 0) {
+                        item.nextMulticastAt = max(item.nextMulticastAt, elapsed) + delay
+                    }
+                    item.shockDelayTotal += delay
+                    towers[side].items[i] = item
+                }
+                towers[side].ailments[Ailment.SHOCK] = shockStacks - 1
+            }
+        }
+        checkBattleEnd()
+        if (finished) return
+
+        // Poison resolves last, bypasses Block
+        for (side in 0 until 2) {
+            val poisonStacks = towers[side].ailments[Ailment.POISON] ?: 0
+            if (poisonStacks > 0) {
+                dealDamage(side, poisonStacks.toDouble(), bypassBlock = true)
+                towers[side].ailments[Ailment.POISON] = poisonStacks - 1
+            }
+        }
+        checkBattleEnd()
+    }
+
+    private fun applyOvertimeTick() {
+        for (side in 0 until 2) {
+            val currentHp = towers[side].hp
+            val dmg = currentHp * overtimeRatePercent / 100.0
+            dealDamage(side, dmg, bypassBlock = false)
+        }
+        checkBattleEnd()
+    }
+
+    private fun resolveBattleStart() {
+        for (side in 0 until 2) {
+            for (slot in 0 until 9) {
+                if (finished) return
+                val item = towers[side].items[slot] ?: continue
+                val trig = normalizeTrigger(item.ability.trigger)
+                if (trig != "battle_start") continue
+                if (!conditionsPass(item.ability, towers[side], slot)) continue
+                item.triggerCount++
+                applyActivationAbility(side, 1 - side, slot, item, item.ability.effectType, allowChains = false)
+                towers[side].items[slot] = item
+            }
+        }
+    }
+
+    private fun checkBattleEnd() {
+        if (finished || battleEndStarted) return
+        val playerDead = towers[0].hp <= 0.0
+        val enemyDead = towers[1].hp <= 0.0
+        if (playerDead && enemyDead) {
+            finish("PLAYER", "Both towers reached 0 HP at the same resolution.")
+        } else if (enemyDead) {
+            finish("PLAYER", "Enemy Siege reached 0 HP.")
+        } else if (playerDead) {
+            finish("ENEMY", "Your Siege reached 0 HP.")
+        }
+    }
+
+    private fun finish(result: String, reason: String) {
+        if (battleEndStarted || finished) return
+        battleEndStarted = true
+        winner = result
+        finishReason = reason
+
+        // cancel pending combat
+        chainQueue.clear()
+        resolvingChain = false
+        for (side in 0 until 2) {
+            for (slot in 0 until 9) {
+                val item = towers[side].items[slot] ?: continue
+                val mutableItem = item.copy(pendingMulticast = 0)
+                towers[side].items[slot] = mutableItem
+            }
+        }
+
+        // paired slot order: P1, E1, P2, E2 ...
+        for (slot in 0 until 9) {
+            for (side in 0 until 2) {
+                val item = towers[side].items[slot] ?: continue
+                val trig = normalizeTrigger(item.ability.trigger)
+                val qualifies = when (trig) {
+                    "battle_end" -> true
+                    "battle_win" -> (side == 0 && winner == "PLAYER") || (side == 1 && winner == "ENEMY")
+                    "battle_lose" -> (side == 0 && winner == "ENEMY") || (side == 1 && winner == "PLAYER")
+                    else -> false
+                }
+                if (qualifies) {
+                    applyBattleEndAbility(side, slot, item)
+                }
+            }
+        }
+        finished = true
+    }
+
+    private fun applyBattleEndAbility(side: Int, slot: Int, item: CombatItem) {
+        if (!conditionsPass(item.ability, towers[side], slot)) return
+        item.triggerCount++
+
+        // Battle End: Maximum HP changes
+        val maxHpBonus = item.ability.extra["max_hp_bonus"]?.toString()?.toDoubleOrNull()
+        if (maxHpBonus != null) {
+            changeMaxHp(side, maxHpBonus)
+        }
+
+        // Battle End: permanent stat buffs (stat-name -> amount map)
+        val permanentBuffs = item.ability.extra["permanent_buffs"] as? Map<*, *> ?: emptyMap()
+        for ((statName, amount) in permanentBuffs) {
+            addBonus(item, statName.toString(), amount.toString().toDoubleOrNull() ?: 0.0, "permanent")
+        }
+        towers[side].items[slot] = item
+    }
+
+    private fun changeMaxHp(side: Int, amount: Double) {
+        if (amount == 0.0) return
+        val oldMax = towers[side].maxHp
+        val newMax = max(1.0, oldMax + amount)
+        val actualChange = newMax - oldMax
+        towers[side].maxHp = newMax
+        var newHp = towers[side].hp + actualChange
+        val overcapLimit = newMax * 1.5
+        towers[side].hp = max(0.0, min(newHp, overcapLimit))
+    }
+
+    private fun finishIfNotFinished() {
+        if (!finished) {
+            // timeout fallback: higher HP wins
+            if (towers[0].hp >= towers[1].hp) {
+                finish("PLAYER", "Time limit — player HP higher or equal.")
+            } else {
+                finish("ENEMY", "Time limit — enemy HP higher.")
+            }
+        }
+    }
+
+    // ---------- helpers ----------
+
+    private fun normalizeTrigger(trigger: String): String {
+        var t = trigger.lowercase().trim().replace(" ", "_")
+        return if (t.startsWith("on_")) t.substring(3) else t
+    }
+
+    private fun log(time: Double, message: String, side: Int, type: String) {
+        log.add(CombatEvent(time, message, side, type))
+    }
+
+    private fun randomize() {
+        // kotlin.random is self-seeding
+    }
+
+    // -------- chain system --------
+
+    private data class ChainBranch(val side: Int, val sourceSlot: Int, val targetSlot: Int)
+
+    private fun resolveChainTargets(side: Int, sourceSlot: Int, sourceItem: CombatItem) {
+        val rawTargets = sourceItem.ability.extra["chain_targets"] as? List<*> ?: emptyList()
+        val targets = mutableListOf<Int>()
+        for (raw in rawTargets) {
+            var targetSlot = -1
+            when (raw) {
+                is Int -> targetSlot = raw
+                is String -> {
+                    targetSlot = when (raw) {
+                        "left" -> if (sourceSlot % 3 > 0) sourceSlot - 1 else -1
+                        "right" -> if (sourceSlot % 3 < 2) sourceSlot + 1 else -1
+                        "above" -> if (sourceSlot >= 3) sourceSlot - 3 else -1
+                        "below" -> if (sourceSlot < 6) sourceSlot + 3 else -1
+                        else -> -1
+                    }
+                }
+            }
+            if (targetSlot in 0 until 9 && targetSlot != sourceSlot) targets.add(targetSlot)
+        }
+        targets.sort()
+        for (ts in targets) chainQueue.add(ChainBranch(side, sourceSlot, ts))
+        if (resolvingChain) return
+        resolvingChain = true
+        while (chainQueue.isNotEmpty() && !finished) {
+            if (chainResolutionsThisEvent >= MAX_CHAIN_BUDGET) {
+                chainQueue.clear()
+                break
+            }
+            val branch = chainQueue.removeAt(0)
+            resolveChainBranch(branch.side, branch.sourceSlot, branch.targetSlot)
+        }
+        resolvingChain = false
+        chainQueue.clear()
+    }
+
+    private fun resolveChainBranch(side: Int, sourceSlot: Int, targetSlot: Int) {
+        if (finished || targetSlot == sourceSlot) return
+        chainResolutionsThisEvent++
+        val target = towers[side].items[targetSlot] ?: return
+        if (!target.active) return
+        if (target.charges == 0) return
+        val ability = target.ability
+        val trig = normalizeTrigger(ability.trigger)
+        if (trig == "battle_start" || trig == "battle_end") return
+        if (!conditionsPass(ability, towers[side], targetSlot)) return
+        val mutableTarget = target.copy(triggerCount = target.triggerCount + 1)
+        applyActivationAbility(side, 1 - side, targetSlot, mutableTarget, ability.effectType)
+        towers[side].items[targetSlot] = mutableTarget
+    }
+
+    private fun adjacentSlot(slot: Int, position: String): Int {
+        return when (position) {
+            "left" -> if (slot % 3 > 0) slot - 1 else -1
+            "right" -> if (slot % 3 < 2) slot + 1 else -1
+            "above" -> if (slot >= 3) slot - 3 else -1
+            "below" -> if (slot < 6) slot + 3 else -1
+            else -> -1
+        }
+    }
+
+    private fun isValidAdjacent(origin: Int, target: Int): Boolean {
+        if (target < 0 || target >= 9) return false
+        return target == origin + 3 ||
+            (target == origin - 1 && origin % 3 > 0) ||
+            (target == origin + 1 && origin % 3 < 2)
+    }
+
+    // -------- ability condition system --------
+
+    private fun conditionsPass(ability: CombatAbility, tower: TowerCombatState, sourceSlot: Int): Boolean {
+        val conditions = ability.extra["conditions"] as? List<*> ?: emptyList()
+        if (conditions.isEmpty()) return true
+        val logic = (ability.extra["logic"] as? String ?: "AND").uppercase()
+        var matches = 0
+        for (raw in conditions) {
+            val cond = raw as? Map<*, *> ?: emptyMap()
+            var result = conditionMatches(cond, tower, sourceSlot)
+            if (cond["negate"] == true) result = !result
+            if (result) {
+                matches++
+                if (logic == "OR") return true
+            } else if (logic != "OR") {
+                return false
+            }
+        }
+        return if (logic == "OR") matches > 0 else true
+    }
+
+    private fun conditionMatches(cond: Map<*, *>, tower: TowerCombatState, sourceSlot: Int): Boolean {
+        // empty slots count
+        if (cond.containsKey("empty_slots")) {
+            return compare(tower.items.count { it == null }.toDouble(),
+                cond["operator"] as? String ?: ">=", cond["empty_slots"].toString().toDouble())
+        }
+        if (cond.containsKey("count_item_type")) {
+            val expected = cond["count_item_type"].toString()
+            val count = tower.items.count { it != null && it.allItemTypes.contains(expected) }.toDouble()
+            return compare(count, cond["operator"] as? String ?: ">=", (cond["value"] ?: 1).toString().toDouble())
+        }
+        if (cond.containsKey("count_unit_tag")) {
+            val expected = cond["count_unit_tag"].toString()
+            val count = tower.items.count { it != null && it.unitTag == expected }.toDouble()
+            return compare(count, cond["operator"] as? String ?: ">=", (cond["value"] ?: 1).toString().toDouble())
+        }
+        if (cond.containsKey("trigger_count")) {
+            val src = tower.items[sourceSlot] ?: return false
+            return compare(src.triggerCount.toDouble(), cond["operator"] as? String ?: ">=", cond["trigger_count"].toString().toDouble())
+        }
+
+        val positions = resolvePositions(cond["position"] ?: cond["target"] ?: "self", sourceSlot)
+
+        if (cond.containsKey("tower_stat")) {
+            val statName = cond["tower_stat"].toString()
+            val statValue = when (statName) {
+                "max_hp" -> tower.maxHp
+                "hp" -> tower.hp
+                "block" -> tower.block
+                else -> 0.0
+            }
+            return compare(statValue, cond["operator"] as? String ?: ">=", cond["value"].toString().toDouble())
+        }
+        if (cond.containsKey("hp_percent")) {
+            val maxHp = max(1.0, tower.maxHp)
+            val pct = tower.hp / maxHp * 100.0
+            return compare(pct, cond["operator"] as? String ?: ">=", cond["hp_percent"].toString().toDouble())
+        }
+        if (cond.containsKey("tower_ailment")) {
+            val ailmentName = cond["tower_ailment"].toString()
+            val ailment = when (ailmentName) {
+                "poison" -> Ailment.POISON
+                "burn" -> Ailment.BURN
+                "bleed" -> Ailment.BLEED
+                "shock" -> Ailment.SHOCK
+                else -> return false
+            }
+            val value = (tower.ailments[ailment] ?: 0).toDouble()
+            return compare(value, cond["operator"] as? String ?: ">=", cond["value"].toString().toDouble())
+        }
+
+        for (targetSlot in positions) {
+            if (targetSlot < 0 || targetSlot >= 9) continue
+            val item = tower.items[targetSlot] ?: continue
+            val types = item.allItemTypes
+            if (cond.containsKey("item_type") && !types.contains(cond["item_type"].toString())) continue
+            val allTypes = (cond["item_types_all"] as? List<*> ?: emptyList())
+            if (allTypes.any { !types.contains(it.toString()) }) continue
+            val anyTypes = (cond["item_types_any"] as? List<*> ?: emptyList())
+            if (anyTypes.isNotEmpty() && !anyTypes.any { types.contains(it.toString()) }) continue
+            if (cond.containsKey("unit_tag") && item.unitTag != cond["unit_tag"].toString()) continue
+            if (cond.containsKey("stat")) {
+                val statName = cond["stat"].toString()
+                val stats = item.baseStats
+                val bonus = item.temporaryBonusStats[statName] ?: 0.0
+                val perm = item.permanentBonusStats[statName] ?: 0.0
+                val run = item.runBonusStats[statName] ?: 0.0
+                val base = when (statName) {
+                    "damage" -> stats.damage
+                    "cooldown" -> stats.cooldown
+                    "crit" -> stats.crit
+                    "multicast" -> stats.multicast.toDouble()
+                    "poison" -> stats.poison.toDouble()
+                    "burn" -> stats.burn.toDouble()
+                    "bleed" -> stats.bleed.toDouble()
+                    "shock" -> stats.shock.toDouble()
+                    "shield" -> stats.shield
+                    "heal" -> stats.heal
+                    "lifesteal" -> stats.lifesteal
+                    else -> 0.0
+                }
+                val statValue = base + bonus + perm + run
+                if (!compare(statValue, cond["operator"] as? String ?: ">=", cond["value"].toString().toDouble())) continue
+            }
+            if (cond.containsKey("charges_state")) {
+                val charge = item.charges
+                val state = cond["charges_state"].toString()
+                if (state == "remaining" && charge == 0) continue
+                if (state == "empty" && charge != 0) continue
+            }
+            if (cond.containsKey("active") && item.active != (cond["active"] == true)) continue
+            if (cond.containsKey("buff_stat")) {
+                val buffName = cond["buff_stat"].toString()
+                val kind = (cond["buff_kind"] as? String ?: "any")
+                val hasBuff = when (kind) {
+                    "permanent" -> (item.permanentBonusStats[buffName] ?: 0.0) != 0.0
+                    "temporary" -> (item.temporaryBonusStats[buffName] ?: 0.0) != 0.0
+                    else -> (item.temporaryBonusStats[buffName] ?: 0.0) != 0.0 || (item.permanentBonusStats[buffName] ?: 0.0) != 0.0
+                }
+                if (!hasBuff) continue
+            }
+            return true
+        }
+        return false
+    }
+
+    private fun resolvePositions(position: String, sourceSlot: Int): List<Int> {
+        return when (position) {
+            "self" -> listOf(sourceSlot)
+            "left", "immediately_left" -> if (sourceSlot % 3 > 0) listOf(sourceSlot - 1) else emptyList()
+            "right", "immediately_right" -> if (sourceSlot % 3 < 2) listOf(sourceSlot + 1) else emptyList()
+            "above", "immediately_above" -> if (sourceSlot >= 3) listOf(sourceSlot - 3) else emptyList()
+            "below", "immediately_below" -> if (sourceSlot < 6) listOf(sourceSlot + 3) else emptyList()
+            "adjacent" -> {
+                val result = mutableListOf<Int>()
+                if (sourceSlot >= 3) result.add(sourceSlot - 3)
+                if (sourceSlot < 6) result.add(sourceSlot + 3)
+                if (sourceSlot % 3 > 0) result.add(sourceSlot - 1)
+                if (sourceSlot % 3 < 2) result.add(sourceSlot + 1)
+                result
+            }
+            else -> emptyList()
+        }
+    }
+
+    private fun compare(actual: Double, op: String, expected: Double): Boolean {
+        return when (op) {
+            ">" -> actual > expected
+            ">=" -> actual >= expected
+            "<" -> actual < expected
+            "<=" -> actual <= expected
+            "==", "=" -> (actual - expected).absolute < 0.0001
+            "!=" -> (actual - expected).absolute >= 0.0001
+            else -> false
+        }
+    }
+}
