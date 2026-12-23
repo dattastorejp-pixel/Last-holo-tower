@@ -460,6 +460,9 @@ class CombatEngine {
     private fun applyActivationAbility(
         ownSide: Int, enemySide: Int, slot: Int, item: CombatItem, abilityType: String, allowChains: Boolean = true
     ) {
+        val trigger = normalizeTrigger(item.ability.trigger)
+        if (allowChains && trigger != "activate") return
+        if (!allowChains && trigger != "battle_start") return
         if (!conditionsPass(item.ability, towers[ownSide], slot)) return
         // Store the current activation state before resolving nested chains so branches
         // observe and preserve this item's trigger count and accumulated bonuses.
@@ -1047,7 +1050,7 @@ class CombatEngine {
         if (target.charges == 0) return
         val ability = target.ability
         val trig = normalizeTrigger(ability.trigger)
-        if (trig == "battle_start" || trig == "battle_end") return
+        if (trig in setOf("battle_start", "battle_end", "battle_win", "battle_lose")) return
         val mutableTarget = target.copy(triggerCount = target.triggerCount + 1)
         towers[side].items[targetSlot] = mutableTarget
         if (!conditionsPass(ability, towers[side], targetSlot)) {
