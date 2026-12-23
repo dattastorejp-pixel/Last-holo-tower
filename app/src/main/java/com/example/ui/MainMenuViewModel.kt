@@ -11,6 +11,7 @@ import com.example.data.MatchMode
 import com.example.data.OshiCrestPreset
 import com.example.data.ServerRegion
 import com.example.data.db.GameItemEntity
+import com.example.data.db.OwnedItem
 import com.example.data.db.HoloTowerDatabase
 import com.example.data.db.ItemRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +28,7 @@ import com.example.data.combat.BattleRunner
 import com.example.data.combat.BattleRunner.BattleOutcomeDelta
 import com.example.data.combat.EnemyTowerGenerator
 
+import kotlin.math.ceil
 import kotlin.random.Random
 
 enum class BattleOutcome {
@@ -82,9 +84,9 @@ data class ShopUiState(
   val isFrozen: Boolean = false,
   val isEndlessMode: Boolean = false,
   // 3x3 Tower = 9 slots (row-major 0..8)
-  val towerSlots: List<GameItemEntity?> = List(9) { null },
+  val towerSlots: List<OwnedItem?> = List(9) { null },
   // Bottom bench tray = 6 slots
-  val benchSlots: List<GameItemEntity?> = List(6) { null },
+  val benchSlots: List<OwnedItem?> = List(6) { null },
   // 7 shop shelf offers (top row 4, bottom row 3)
   val shopOffers: List<GameItemEntity?> = emptyList(),
   val selectedTowerIndex: Int? = null,
@@ -187,8 +189,8 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
     val offers = rollOffers(pool, count = 7)
     val starterTower = List(9) { idx ->
       when (idx) {
-        0 -> pool.getOrNull(0)
-        1 -> pool.getOrNull(1)
+        0 -> pool.getOrNull(0)?.let { OwnedItem(it, it.cost) }
+        1 -> pool.getOrNull(1)?.let { OwnedItem(it, it.cost) }
         else -> null
       }
     }
@@ -476,12 +478,13 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
         )
       }
 
+      val ownedItem = OwnedItem(item, item.cost)
       val nextTower = shop.towerSlots.toMutableList()
       val nextBench = shop.benchSlots.toMutableList()
       if (emptyTowerIdx != -1) {
-        nextTower[emptyTowerIdx] = item
+        nextTower[emptyTowerIdx] = ownedItem
       } else {
-        nextBench[emptyBenchIdx] = item
+        nextBench[emptyBenchIdx] = ownedItem
       }
       val nextOffers = shop.shopOffers.toMutableList().apply { this[offerIndex] = null }
 
@@ -508,7 +511,8 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
       when {
         selTower == slotIndex -> {
           // Second tap on same slot opens item detail if occupied
-          val item = shop.towerSlots[slotIndex]
+          val owned = shop.towerSlots[slotIndex]
+          val item = owned?.entity
           if (item != null) {
             state.copy(
               selectedItemDetail = item,
@@ -570,7 +574,8 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
 
       when {
         selBench == slotIndex -> {
-          val item = shop.benchSlots[slotIndex]
+          val owned = shop.benchSlots[slotIndex]
+          val item = owned?.entity
           if (item != null) {
             state.copy(
               selectedItemDetail = item,
@@ -629,8 +634,9 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
       val benchIdx = shop.selectedBenchIndex
       when {
         towerIdx != null && shop.towerSlots[towerIdx] != null -> {
-          val item = shop.towerSlots[towerIdx]!!
-          val refund = (item.cost / 2).coerceAtLeast(5)
+          val owned = shop.towerSlots[towerIdx]!!
+          val item = owned.entity
+          val refund = ceil(owned.purchasePrice * 0.60).toInt().coerceAtLeast(5)
           val nextTower = shop.towerSlots.toMutableList().apply { this[towerIdx] = null }
           state.copy(
             shopState = shop.copy(
@@ -642,8 +648,9 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
           )
         }
         benchIdx != null && shop.benchSlots[benchIdx] != null -> {
-          val item = shop.benchSlots[benchIdx]!!
-          val refund = (item.cost / 2).coerceAtLeast(5)
+          val owned = shop.benchSlots[benchIdx]!!
+          val item = owned.entity
+          val refund = ceil(owned.purchasePrice * 0.60).toInt().coerceAtLeast(5)
           val nextBench = shop.benchSlots.toMutableList().apply { this[benchIdx] = null }
           state.copy(
             shopState = shop.copy(
@@ -855,7 +862,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
     shop: ShopUiState,
   ): List<MatchHistoryEntry> {
     val dateLabel = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-    val slots = List(9) { idx -> shop.towerSlots.getOrNull(idx) }
+    val slots = List(9) { idx -> shop.towerSlots.getOrNull(idx)?.entity }
     val entry = MatchHistoryEntry(
       id = System.nanoTime(),
       dateLabel = dateLabel,

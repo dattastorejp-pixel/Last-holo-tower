@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.data.db.GameItemEntity
+import com.example.data.db.OwnedItem
 import com.example.data.db.ItemDrawableRegistry
 import com.example.ui.BattleOutcome
 import com.example.ui.MainMenuUiState
@@ -256,7 +257,7 @@ fun BattleScreen(
         day = shop.day,
         compact = compact,
         onTapTowerSlot = { idx ->
-          shop.towerSlots.getOrNull(idx)?.let { viewModel.openItemDetail(it) }
+          shop.towerSlots.getOrNull(idx)?.entity?.let { viewModel.openItemDetail(it) }
         },
         onTapPerkBadge = {
           viewModel.openPlaceholder(

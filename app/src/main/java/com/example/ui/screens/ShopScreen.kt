@@ -67,6 +67,8 @@ import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.data.ItemRarityTier
 import com.example.data.db.GameItemEntity
+import kotlin.math.ceil
+import com.example.data.db.OwnedItem
 import com.example.data.db.ItemDrawableRegistry
 import com.example.ui.MainMenuUiState
 import com.example.ui.MainMenuViewModel
@@ -694,9 +696,10 @@ private fun ShopBottomDockTray(
   onSellSelected: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val selectedItem = shop.selectedTowerIndex?.let { shop.towerSlots.getOrNull(it) }
+  val selectedOwned = shop.selectedTowerIndex?.let { shop.towerSlots.getOrNull(it) }
     ?: shop.selectedBenchIndex?.let { shop.benchSlots.getOrNull(it) }
-  val sellRefund = selectedItem?.let { (it.cost / 2).coerceAtLeast(5) }
+  val selectedItem = selectedOwned?.entity
+  val sellRefund = selectedOwned?.let { ceil(it.purchasePrice * 0.60).toInt().coerceAtLeast(5) }
 
   Box(modifier = modifier) {
     Row(
@@ -815,9 +818,10 @@ private fun ShopBottomDockTray(
             contentAlignment = Alignment.Center,
           ) {
             if (item != null) {
+              val entity = item.entity
               Image(
-                painter = painterResource(id = ItemDrawableRegistry.resIdFor(item.drawableKey)),
-                contentDescription = item.name,
+                painter = painterResource(id = ItemDrawableRegistry.resIdFor(entity.drawableKey)),
+                contentDescription = entity.name,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                   .fillMaxSize()

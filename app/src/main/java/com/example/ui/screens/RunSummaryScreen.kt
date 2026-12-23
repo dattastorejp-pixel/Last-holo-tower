@@ -140,7 +140,7 @@ fun RunSummaryScreen(
         day = shop.day,
         compact = compact,
         onTapTowerSlot = { idx ->
-          shop.towerSlots.getOrNull(idx)?.let { viewModel.openItemDetail(it) }
+          shop.towerSlots.getOrNull(idx)?.entity?.let { viewModel.openItemDetail(it) }
         },
         onTapPerkBadge = {
           viewModel.openPlaceholder(
@@ -395,7 +395,8 @@ fun RunSummaryScreen(
               horizontalArrangement = Arrangement.spacedBy(4.dp),
               verticalAlignment = Alignment.CenterVertically,
             ) {
-              shop.benchSlots.forEachIndexed { idx, item ->
+              shop.benchSlots.forEachIndexed { idx, owned ->
+                val item = owned?.entity
                 Box(
                   modifier = Modifier
                     .weight(1f)

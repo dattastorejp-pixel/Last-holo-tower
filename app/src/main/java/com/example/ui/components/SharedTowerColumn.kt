@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.data.ItemRarityTier
 import com.example.data.db.GameItemEntity
+import com.example.data.db.OwnedItem
 import com.example.data.db.ItemDrawableRegistry
 import com.example.ui.theme.HoloCyanBright
 
@@ -206,7 +207,7 @@ private val BannerPennantShape = GenericShape { size, _ ->
 
 @Composable
 fun SharedTowerColumn(
-  towerSlots: List<GameItemEntity?>,
+  towerSlots: List<OwnedItem?>,
   selectedTowerIndex: Int?,
   towerHp: Int,
   maxTowerHp: Int,
@@ -812,7 +813,7 @@ private fun TowerHpPedestalBase(
 
 @Composable
 private fun ExpoTowerSlotCard(
-  item: GameItemEntity?,
+  item: OwnedItem?,
   palette: TowerPalette,
   selected: Boolean,
   compact: Boolean,
@@ -851,7 +852,9 @@ private fun ExpoTowerSlotCard(
     return
   }
 
-  val style = when (item.rarityTier) {
+  val entity = item!!.entity
+
+  val style = when (entity.rarityTier) {
     ItemRarityTier.THREE_CRIMSON -> TowerCardStyle(
       outerBorder = Color(0xFFB83B58),
       glowCenter = Color(0xFFFFEEF2),
@@ -887,10 +890,10 @@ private fun ExpoTowerSlotCard(
   }
 
   val statInfo: Pair<String, Color>? = when {
-    item.id < 0 -> "BOSS" to Color(0xFF9F1239)
-    item.damage != null -> "+${item.damage} DMG" to Color(0xFF9F1239)
-    item.heal != null -> "+${item.heal} HEAL" to Color(0xFF15803D)
-    item.shield != null -> "+${item.shield} SHD" to Color(0xFF0369A1)
+    entity.id < 0 -> "BOSS" to Color(0xFF9F1239)
+    entity.damage != null -> "+${entity.damage} DMG" to Color(0xFF9F1239)
+    entity.heal != null -> "+${entity.heal} HEAL" to Color(0xFF15803D)
+    entity.shield != null -> "+${entity.shield} SHD" to Color(0xFF0369A1)
     else -> null
   }
 
@@ -949,8 +952,8 @@ private fun ExpoTowerSlotCard(
         )
 
         Image(
-          painter = painterResource(id = ItemDrawableRegistry.resIdFor(item.drawableKey)),
-          contentDescription = item.name,
+          painter = painterResource(id = ItemDrawableRegistry.resIdFor(entity.drawableKey)),
+          contentDescription = entity.name,
           contentScale = ContentScale.Fit,
           modifier = Modifier
             .fillMaxSize()
@@ -974,7 +977,7 @@ private fun ExpoTowerSlotCard(
         verticalArrangement = Arrangement.Center,
       ) {
         Text(
-          text = item.name,
+          text = entity.name,
           color = Color(0xFF1E293B),
           fontSize = if (compact) 6.5.sp else 7.2.sp,
           fontWeight = FontWeight.ExtraBold,
