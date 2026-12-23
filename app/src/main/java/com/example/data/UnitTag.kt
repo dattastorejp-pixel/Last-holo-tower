@@ -80,7 +80,6 @@ object UnitTagCatalog {
       }
     }
     mapPack(packId)
-    mapPack(secondaryPackId)
     if (tags.isEmpty()) {
       fromLegacyTag(legacyTag)?.let { tags += it }
     }
