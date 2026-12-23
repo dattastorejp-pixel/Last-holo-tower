@@ -753,4 +753,22 @@ class CombatEngineTest {
     assertEquals(1.0, result.permanentBonusesBySlot[1]?.get("charge") ?: 0.0, 0.001)
   }
 
+
+  @Test
+  fun `crit resistance reduces bonus crit damage and bonus ailment stacks only`() {
+    val engine = CombatEngine()
+    val attacker = item("critical_attacker", damage = 100.0, cooldown = 1.0, crit = 100.0).copy(
+      baseStats = CombatStats(damage = 100.0, cooldown = 1.0, crit = 100.0, poison = 2)
+    )
+    val defender = item("resistant_defender", damage = 0.0, cooldown = 999.0).copy(
+      baseStats = CombatStats(cooldown = 999.0, critResistance = 50.0)
+    )
+
+    engine.beginBattle(listOf(attacker), listOf(defender), playerMaxHp = 1000.0, enemyMaxHp = 1000.0)
+    engine.step(1.05)
+
+    assertEquals(850.0, engine.getTowerSnapshot(1).hp, 0.01)
+    assertEquals(3, engine.getTowerSnapshot(1).ailments["poison"])
+  }
+
 }
