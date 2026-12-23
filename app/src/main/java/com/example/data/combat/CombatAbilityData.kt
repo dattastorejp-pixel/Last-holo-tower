@@ -41,7 +41,7 @@ object CombatAbilityData {
         val text = description.lowercase()
         if (text.isBlank()) return CombatAbility(effectType = "none", trigger = trigger)
 
-        val amount = Regex("""(?:\\+|gain\\s+)(\\d+)""", RegexOption.IGNORE_CASE)
+        val amount = Regex("""(?:\\+|gain\\s+|give\\s+)(\\d+)""", RegexOption.IGNORE_CASE)
             .find(text)?.groupValues?.get(1)?.toIntOrNull() ?: 1
         val itemType = listOf("mascot", "magic", "weapon", "gear", "food")
             .firstOrNull { text.contains(it) }
