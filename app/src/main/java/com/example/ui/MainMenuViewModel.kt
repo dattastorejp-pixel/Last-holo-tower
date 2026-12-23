@@ -126,6 +126,8 @@ data class ShopUiState(
   val selectedBenchIndex: Int? = null,
   val luckyCalloutItem: String = "Sora mascot",
   val statusBanner: String? = null,
+  val activePerk: com.example.data.TowerPerk? = null,
+  val showPerkModal: Boolean = false,
   val enemyTowerSlots: List<GameItemEntity?> = List(9) { null },
   val enemyMaxTowerHp: Int = 800,
   val consumableInventory: List<OwnedItem> = emptyList(),
@@ -1600,6 +1602,42 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
 
   fun togglePerkPlaceholder(tileIndex: Int) {
     toggleTraitCandidate(tileIndex)
+  }
+
+  fun openPerkModal() {
+    _uiState.update { state ->
+      state.copy(
+        shopState = state.shopState.copy(showPerkModal = true),
+        activePlaceholder = null,
+        selectedItemDetail = null,
+        showQuitConfirm = false,
+      )
+    }
+  }
+
+  fun closePerkModal() {
+    _uiState.update { state ->
+      state.copy(
+        shopState = state.shopState.copy(showPerkModal = false),
+      )
+    }
+  }
+
+  fun claimRandomPerk(perk: com.example.data.TowerPerk) {
+    _uiState.update { state ->
+      val shop = state.shopState
+      if (shop.activePerk != null) return@update state
+      state.copy(
+        shopState = shop.copy(
+          activePerk = perk,
+          towerHp = shop.towerHp + perk.bonusHp,
+          maxTowerHp = shop.maxTowerHp + perk.bonusHp,
+          gold = shop.gold + perk.bonusGold,
+          luckPercent = shop.luckPercent + perk.bonusLuckPercent,
+          statusBanner = "Perk Activated: ${perk.name}!",
+        ),
+      )
+    }
   }
 
   fun openPlaceholder(title: String, category: String, description: String) {

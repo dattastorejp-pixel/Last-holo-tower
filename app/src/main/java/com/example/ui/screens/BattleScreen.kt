@@ -277,13 +277,7 @@ fun BattleScreen(
         onTapTowerSlot = { idx ->
           shop.towerSlots.getOrNull(idx)?.entity?.let { viewModel.openItemDetail(it) }
         },
-        onTapPerkBadge = {
-          viewModel.openPlaceholder(
-            title = "Tower Perk",
-            category = "Placeholder",
-            description = "Selected Perk slot effect is a placeholder in this build.",
-          )
-        },
+        onTapPerkBadge = { viewModel.openPerkModal() },
         modifier = Modifier
           .align(Alignment.TopStart)
           .padding(top = towerTopOffset)
@@ -466,6 +460,16 @@ fun BattleScreen(
           .width(towerPaneWidth)
           .height(towerHeight),
       )
+
+      if (shop.showPerkModal) {
+        Box(modifier = Modifier.fillMaxSize().zIndex(100f)) {
+          com.example.ui.components.TowerPerkModal(
+            activePerk = shop.activePerk,
+            onPerkRolled = { perk -> viewModel.claimRandomPerk(perk) },
+            onDismiss = { viewModel.closePerkModal() },
+          )
+        }
+      }
 
       if (
         uiState.selectedItemDetail != null ||

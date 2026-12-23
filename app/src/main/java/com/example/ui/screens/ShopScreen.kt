@@ -299,13 +299,7 @@ fun ShopScreen(
         day = shop.day,
         compact = compact,
         onTapTowerSlot = { idx -> viewModel.tapTowerSlot(idx) },
-        onTapPerkBadge = {
-          viewModel.openPlaceholder(
-            title = "Tower Perk",
-            category = "Placeholder",
-            description = "Selected Perk slot effect is a placeholder in this build.",
-          )
-        },
+        onTapPerkBadge = { viewModel.openPerkModal() },
         modifier = Modifier
           .align(Alignment.TopStart)
           .padding(top = towerTopOffset)
@@ -490,6 +484,16 @@ fun ShopScreen(
             .fillMaxWidth()
             .heightIn(max = 440.dp)
             .zIndex(90f),
+        )
+      }
+    }
+
+    if (shop.showPerkModal) {
+      Box(modifier = Modifier.fillMaxSize().zIndex(100f)) {
+        com.example.ui.components.TowerPerkModal(
+          activePerk = shop.activePerk,
+          onPerkRolled = { perk -> viewModel.claimRandomPerk(perk) },
+          onDismiss = { viewModel.closePerkModal() },
         )
       }
     }
