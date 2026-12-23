@@ -134,15 +134,12 @@ object BattleRunner {
             ?: CombatAbilityData.fromLegacyDescription(entity.ability, entity.abilityTrigger)
         val charges = entity.charge ?: -1
 
-        val allTypes = mutableListOf<String>()
-        allTypes.add(entity.itemType)
-        allTypes.addAll(owned.addedItemTypes)
 
         return CombatItem(
             itemId = owned.entity.drawableKey,
             name = entity.name,
             unitTag = UnitTagCatalog.unitTagsForPack(entity.packId, entity.secondaryPackId, entity.tags).singleOrNull()?.code ?: entity.tags,
-            itemTypes = allTypes.distinct(),
+            itemTypes = listOf(entity.itemType),
             rarity = entity.rarityTierName,
             cost = entity.cost,
             baseStats = baseStats,
@@ -157,6 +154,7 @@ object BattleRunner {
             shockDelayTotal = 0.0,
             permanentBonusStats = owned.permanentBonusStats.toMutableMap(),
             temporaryBonusStats = mutableMapOf(),
+            addedItemTypes = owned.addedItemTypes.toMutableList(),
         )
     }
 
