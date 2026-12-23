@@ -154,7 +154,7 @@ object BattleRunner {
             triggerCount = 0,
             shockDelayTotal = 0.0,
             permanentBonusStats = owned.permanentBonusStats.toMutableMap(),
-            temporaryBonusStats = mutableMapOf(),
+            temporaryBonusStats = owned.temporaryBonusStats.toMutableMap(),
             addedItemTypes = owned.addedItemTypes.toMutableList(),
         )
     }
