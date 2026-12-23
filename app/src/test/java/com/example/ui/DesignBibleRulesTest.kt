@@ -192,7 +192,15 @@ class DesignBibleRulesTest {
     val unassigned = allItems.filter {
       UnitTagCatalog.unitTagsForPack(it.packId, it.secondaryPackId, it.tags).isEmpty()
     }.map { it.name }
-    assertEquals(listOf("Asobi Mawaritai Pass (Asobi Mawaritai)"), unassigned)
+    assertTrue("Every catalogue item must belong to a selectable Unit Tag: $unassigned", unassigned.isEmpty())
+
+    val asobiPass = allItems.single { it.name == "Asobi Mawaritai Pass (Asobi Mawaritai)" }
+    assertEquals(
+      setOf(UnitTag.ASOBI_MAWARITAI),
+      UnitTagCatalog.unitTagsForPack(asobiPass.packId, asobiPass.secondaryPackId, asobiPass.tags),
+    )
+    assertEquals(18, UnitTagCatalog.allTags.size)
+    assertEquals(18, UnitTagCatalog.maxTags)
   }
 
   @Test
