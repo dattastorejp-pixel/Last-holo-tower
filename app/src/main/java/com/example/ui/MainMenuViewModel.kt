@@ -796,12 +796,12 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
         return@update state.copy(shopState = shop.copy(statusBanner = "${cEntity.name} has no supported consumable effect."))
       }
 
-      val nextTemporaryBonuses = target.temporaryBonusStats.toMutableMap().apply {
+      val nextPermanentBonuses = target.permanentBonusStats.toMutableMap().apply {
         bonuses.forEach { (key, amount) -> this[key] = (this[key] ?: 0.0) + amount }
       }
       val nextAddedTypes = (target.addedItemTypes + listOfNotNull(addedType)).distinct()
       targetSlots[resolvedIdx] = target.copy(
-        temporaryBonusStats = nextTemporaryBonuses,
+        permanentBonusStats = nextPermanentBonuses,
         addedItemTypes = nextAddedTypes,
       )
       val nextConsumables = shop.consumableInventory.toMutableList().apply { removeAt(consumableIdx) }
