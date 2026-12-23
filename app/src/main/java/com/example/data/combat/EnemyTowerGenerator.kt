@@ -1,12 +1,8 @@
 package com.example.data.combat
 
+import com.example.data.TraitModifiers
 import com.example.data.db.GameItemEntity
 import kotlin.random.Random
-
-/**
- * Generates an enemy 3x3 tower from a list of candidate items, scaled by day/level.
- * Mirrors Holo-Siege: enemy lineups use non-consumable items, duplicates allowed.
- */
 
 object EnemyTowerGenerator {
 
@@ -14,7 +10,8 @@ object EnemyTowerGenerator {
         day: Int,
         level: Int,
         pool: List<GameItemEntity>,
-        enemyMaxHp: Double = 800.0
+        enemyMaxHp: Double = 800.0,
+        modifiers: TraitModifiers = TraitModifiers(),
     ): List<CombatItem> {
         val eligible = pool.filter { it.itemType.lowercase() != "consumable" }
         if (eligible.isEmpty()) return List(9) { null }
@@ -22,13 +19,12 @@ object EnemyTowerGenerator {
         val items = mutableListOf<CombatItem>()
         for (slot in 0 until 9) {
             val item = eligible.random()
-            items.add(toCombatItem(item, day, level))
+            items.add(toCombatItem(item, day, level, modifiers))
         }
         return items
     }
 
-    fun generateYagooBoss(day: Int, level: Int): List<CombatItem> {
-        // Yagoo Best Girl boss: occupies all 9 slots with a single powerful relic item.
+    fun generateYagooBoss(day: Int, level: Int, modifiers: TraitModifiers = TraitModifiers()): List<CombatItem> {
         val boss = CombatItem(
             itemId = "yagoo_god",
             name = "yagoo_god",
@@ -37,7 +33,7 @@ object EnemyTowerGenerator {
             rarity = "THREE_CRIMSON",
             cost = 0,
             baseStats = CombatStats(
-                damage = 50.0 + (day * 5.0),
+                damage = (50.0 + (day * 5.0)) * modifiers.bossDamageMult,
                 cooldown = 2.0,
                 charge = -1,
                 crit = 15.0,
@@ -58,17 +54,16 @@ object EnemyTowerGenerator {
             pendingMulticast = 0,
             nextMulticastAt = 0.0,
             triggerCount = 0,
-            shockDelayTotal = 0.0
+            shockDelayTotal = 0.0,
         )
         return List(9) { boss.copy() }
     }
 
-    private fun toCombatItem(entity: GameItemEntity, day: Int, level: Int): CombatItem {
-        val stats = parseStats(entity)
+    private fun toCombatItem(entity: GameItemEntity, day: Int, level: Int, modifiers: TraitModifiers): CombatItem {
+        val stats = parseStats(entity, modifiers)
         val ability = parseAbility(entity)
         val charges = entity.charge ?: -1
 
-        // Consumables: apply their stat bonus as a permanent buff to themselves
         var abilityExtra = ability.extra
         if (entity.itemType.lowercase() == "consumable") {
             abilityExtra = abilityExtra + mapOf(
@@ -95,13 +90,13 @@ object EnemyTowerGenerator {
             pendingMulticast = 0,
             nextMulticastAt = 0.0,
             triggerCount = 0,
-            shockDelayTotal = 0.0
+            shockDelayTotal = 0.0,
         )
     }
 
-    private fun parseStats(entity: GameItemEntity): CombatStats {
+    private fun parseStats(entity: GameItemEntity, modifiers: TraitModifiers): CombatStats {
         return CombatStats(
-            damage = entity.damage ?: 0.0,
+            damage = (entity.damage ?: 0.0) * modifiers.enemyDamageMult,
             cooldown = (entity.cooldown ?: 1.0).coerceAtLeast(1.0),
             charge = entity.charge ?: -1,
             crit = entity.crit ?: 0.0,

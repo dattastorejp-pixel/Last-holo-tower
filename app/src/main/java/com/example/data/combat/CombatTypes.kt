@@ -1,10 +1,5 @@
 package com.example.data.combat
 
-/**
- * Pure-Kotlin combat types ported from Holo-Siege (Godot).
- * No Android dependencies so this can be unit-tested offline.
- */
-
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -18,9 +13,9 @@ enum class Ailment {
 data class CombatStats(
     val damage: Double = 0.0,
     val cooldown: Double = 1.0,
-    val charge: Int = -1,          // -1 = unlimited
-    val crit: Double = 0.0,        // percent chance
-    val crit_multiplier_bonus: Double = 0.0, // bonus added to default 2x crit multiplier
+    val charge: Int = -1,
+    val crit: Double = 0.0,
+    val crit_multiplier_bonus: Double = 0.0,
     val multicast: Int = 0,
     val poison: Int = 0,
     val burn: Int = 0,
@@ -33,9 +28,9 @@ data class CombatStats(
 
 data class CombatAbility(
     val effectType: String,
-    val trigger: String = "on_activate", // on_activate, on_crit, on_non_crit, battle_start, battle_end
-    val target: String = "self",         // self, enemy, immediately_left, etc.
-    val duration: String = "current_battle", // current_battle, run, permanent
+    val trigger: String = "on_activate",
+    val target: String = "self",
+    val duration: String = "current_battle",
     val extra: Map<String, Any> = emptyMap(),
 )
 
@@ -48,7 +43,6 @@ data class CombatItem(
     val cost: Int,
     val baseStats: CombatStats,
     val ability: CombatAbility,
-    // runtime mutable state
     var charges: Int,
     var maxCharges: Int,
     var active: Boolean,
@@ -105,23 +99,32 @@ data class TowerCombatState(
     var goldGained: Int = 0,
 )
 
+data class TowerSnapshot(
+    val hp: Double,
+    val maxHp: Double,
+    val block: Double,
+    val ailments: Map<String, Int>,
+)
+
 data class BattleResult(
-    val winner: String, // "PLAYER" or "ENEMY"
+    val winner: String,
     val reason: String,
     val durationSeconds: Double,
     val battleLog: List<String>,
     val playerGoldGained: Int,
-    val permanentBonuses: Map<String, Map<String, Double>>, // itemId -> stat -> amount
+    val permanentBonuses: Map<String, Map<String, Double>>,
     val events: List<CombatEvent> = emptyList(),
     val initialPlayerSnapshot: TowerSnapshot? = null,
     val initialEnemySnapshot: TowerSnapshot? = null,
+    val newMaxTowerHp: Int = 0,
+    val xpGained: Int = 0,
 )
 
 data class CombatEvent(
     val time: Double,
     val message: String,
-    val side: Int, // 0 player, 1 enemy
-    val type: String // damage, heal, ailment, start, end, cooldown
+    val side: Int,
+    val type: String,
 )
 
 fun clamp01(v: Double): Double = max(0.0, min(1.0, v))
@@ -138,7 +141,4 @@ fun criticalAilmentAmount(base: Int, mult: Double): Int {
     return ceil(base.toDouble() * mult).toInt()
 }
 
-/**
- * Resolve stat value from item (base + bonuses). Base stats via CombatItem.stat(name).
- */
 fun itemStat(item: CombatItem, name: String): Double = item.stat(name)
