@@ -40,7 +40,7 @@ class ItemRepository(
 
       return rows.drop(1).mapIndexedNotNull { index, cols ->
         if (cols.isEmpty() || cols[0].isBlank()) return@mapIndexedNotNull null
-        val padded = cols + List((21 - cols.size).coerceAtLeast(0)) { "" }
+        val padded = cols + List((22 - cols.size).coerceAtLeast(0)) { "" }
 
         val name = padded[0].trim()
         val slug = name.lowercase()
@@ -68,7 +68,7 @@ class ItemRepository(
           }
 
         GameItemEntity(
-          id = stableItemId(name),
+          id = padded[21].trim().toIntOrNull() ?: stableItemId(name),
           name = name,
           drawableKey = "img_${slug}_placeholder",
           damage = padded[1].trim().toIntOrNull(),
@@ -99,8 +99,8 @@ class ItemRepository(
     }
 
     /**
-     * Stable FNV-1a catalogue key. Unlike a row index, this survives CSV insertions
-     * and reordering. Current catalogue names are ASCII and collision-checked in tests.
+     * Fallback FNV-1a catalogue key for older/test rows without an explicit Catalog ID.
+     * Production catalogue IDs are stored explicitly in item_list.csv.
      */
     private fun stableItemId(name: String): Int {
       var hash = 0x811C9DC5.toInt()
