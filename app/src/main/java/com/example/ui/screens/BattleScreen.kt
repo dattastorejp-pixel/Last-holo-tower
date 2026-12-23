@@ -365,16 +365,12 @@ fun BattleScreen(
       }
 
       // RIGHT ENEMY TOWER: mirrored SharedTowerColumn (same exact size & baseline, PERK only, no DAY banner)
-      val enemySlots = if (isYagooBoss) {
-        List(9) { ItemDrawableRegistry.YAGOO_GOD_BOSS_ITEM }
-      } else {
-        List(9) { null }
-      }
+      val enemySlots = shop.enemyTowerSlots
       SharedTowerColumn(
         towerSlots = enemySlots,
         selectedTowerIndex = null,
-        towerHp = if (outcome == BattleOutcome.VICTORY) 0 else shop.maxTowerHp,
-        maxTowerHp = shop.maxTowerHp,
+        towerHp = if (outcome == BattleOutcome.VICTORY) 0 else shop.enemyMaxTowerHp,
+        maxTowerHp = shop.enemyMaxTowerHp,
         towerLevel = shop.level,
         day = shop.day,
         compact = compact,
@@ -382,7 +378,7 @@ fun BattleScreen(
         isBossTheme = isYagooBoss,
         showDayBanner = false,
         headerTitleOverride = if (isYagooBoss) "YAGOO BOSS" else "ENEMY LV. ${shop.level}",
-        hpTextOverride = if (isYagooBoss) "DMG: ${uiState.playerDamageDealtToBoss}" else if (outcome == BattleOutcome.VICTORY) "HP: 0 / ${shop.maxTowerHp}" else null,
+        hpTextOverride = if (isYagooBoss) "DMG: ${uiState.playerDamageDealtToBoss}" else if (outcome == BattleOutcome.VICTORY) "HP: 0 / ${shop.enemyMaxTowerHp}" else null,
         gridTestTag = "battle_enemy_tower_3x3",
         perkTestTag = "enemy_tower_perk_badge",
         slotTestTagPrefix = "enemy_tower_slot",

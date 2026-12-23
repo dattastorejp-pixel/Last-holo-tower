@@ -22,7 +22,10 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import com.example.data.combat.BattleRunner
+import com.example.data.combat.EnemyTowerGenerator
+import com.example.data.combat.BattleRunner
 import com.example.data.combat.BattleRunner.BattleOutcomeDelta
+import com.example.data.combat.EnemyTowerGenerator
 
 import kotlin.random.Random
 
@@ -87,6 +90,9 @@ data class ShopUiState(
   val selectedBenchIndex: Int? = null,
   val luckyCalloutItem: String = "Sora mascot",
   val statusBanner: String? = null,
+  // Enemy tower generated for battle (9 slots)
+  val enemyTowerSlots: List<GameItemEntity?> = List(9) { null },
+  val enemyMaxTowerHp: Int = 800,
 )
 
 data class MainMenuUiState(
@@ -229,6 +235,18 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun openBattleFromShop() {
+    val state = _uiState.value
+    val shop = state.shopState
+    val pool = state.items
+
+    // Generate enemy tower from available items (non-consumables)
+    val enemyItems = EnemyTowerGenerator.generate(
+      day = shop.day,
+      level = shop.level,
+      pool = pool,
+      enemyMaxHp = shop.maxTowerHp.toDouble(),
+    )
+
     _uiState.update {
       it.copy(
         showBattleScreen = true,
@@ -240,6 +258,10 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
         runEndReason = null,
         activePlaceholder = null,
         selectedItemDetail = null,
+        shopState = shop.copy(
+          enemyTowerSlots = enemyItems,
+          enemyMaxTowerHp = shop.maxTowerHp,
+        ),
       )
     }
   }
@@ -256,6 +278,10 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
         showBattleOutcomeSelector = false,
         activePlaceholder = null,
         selectedItemDetail = null,
+        shopState = state.shopState.copy(
+          enemyTowerSlots = List(9) { ItemDrawableRegistry.YAGOO_GOD_BOSS_ITEM },
+          enemyMaxTowerHp = state.shopState.maxTowerHp,
+        ),
       )
     }
   }
