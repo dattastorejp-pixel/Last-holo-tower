@@ -91,6 +91,21 @@ class CombatAbilityDataTest {
     }
 
     @Test
+    fun `Baelz Chaos Dice resolves multicast when adjacent to Gear`() {
+        val ability = CombatAbilityData.fromLegacyDescription(
+            "On trigger: Gain +1 Multicast if adjacent item is Gear."
+        )
+
+        assertEquals("gain_stat_if_position_type", ability.effectType)
+        assertEquals("multicast", ability.extra["stat_name"])
+        assertEquals(1, ability.extra["amount"])
+        assertEquals("Gear", ability.extra["required_item_type"])
+        val conditions = ability.extra["conditions"] as List<*>
+        assertEquals("adjacent", (conditions.first() as Map<*, *>)["position"])
+        assertEquals("Gear", (conditions.first() as Map<*, *>)["item_type"])
+    }
+
+    @Test
     fun `charge increase can target adjacent items of a specified type`() {
         val ability = CombatAbilityData.fromLegacyDescription(
             "On trigger: Give +1 Charge to adjacent Mascot items."
