@@ -843,7 +843,6 @@ class CombatEngineTest {
       listOf(shieldedStartItem("player_overtime_shield")),
       listOf(shieldedStartItem("enemy_overtime_shield")),
       playerMaxHp = 1000.0,
-      enemyMaxHp = 1000.0,
     )
 
     assertTrue("Expected genuine overtime resolution after 1,000s, got ${result.durationSeconds}", result.durationSeconds > 1000.0)
