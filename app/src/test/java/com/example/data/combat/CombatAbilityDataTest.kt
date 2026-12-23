@@ -69,8 +69,8 @@ class CombatAbilityDataTest {
         )
 
         assertEquals("heal_per_enemy_poison", ability.effectType)
-        assertEquals(2.0, ability.extra["heal_per_stack"])
-        assertEquals(6.0, ability.extra["maximum_heal"])
+        assertEquals(2.0, ability.extra["heal_per_stack"].toString().toDouble(), 0.001)
+        assertEquals(6.0, ability.extra["maximum_heal"].toString().toDouble(), 0.001)
     }
 
     @Test
