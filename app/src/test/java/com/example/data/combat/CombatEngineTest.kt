@@ -72,12 +72,12 @@ class CombatEngineTest {
   }
 
   @Test
-  fun `battle does not exceed time cap`() {
+  fun `low damage battle resolves through overtime`() {
     val engine = CombatEngine()
     val player = listOf(item("p1", damage = 1.0, cooldown = 1.0))
     val enemy = listOf(item("e1", damage = 1.0, cooldown = 1.0))
     val result = engine.startBattle(player, enemy, playerMaxHp = 100.0)
-    assertTrue("Expected duration within 1000s simulation cap, got ${result.durationSeconds}", result.durationSeconds <= 1000.5)
+    assertTrue("Expected battle to continue into overtime", result.durationSeconds > 60.0)
   }
 
   @Test
@@ -521,6 +521,7 @@ class CombatEngineTest {
     engine.step(10.0) // t = 71.0s -> 11th overtime tick (6%)
     assertEquals(6.0, engine.currentOvertimeRatePercent, 0.001)
 
+    while (!engine.isFinished) engine.step(1.0)
     val result = engine.finalizeBattle()
     assertEquals(1000.0, result.initialPlayerSnapshot?.hp ?: -1.0, 0.01)
     assertTrue((result.finalPlayerSnapshot?.hp ?: 1000.0) < 900.0)
@@ -653,6 +654,7 @@ class CombatEngineTest {
 
     engine.beginBattle(listOf(buffLeft, unbuffedDup), listOf(dummy), playerMaxHp = 500.0, enemyMaxHp = 500.0)
     engine.step(1.05)
+    while (!engine.isFinished) engine.step(1.0)
     val result = engine.finalizeBattle()
 
     assertEquals(7.0, result.permanentBonusesBySlot[0]?.get("damage") ?: 0.0, 0.001)
