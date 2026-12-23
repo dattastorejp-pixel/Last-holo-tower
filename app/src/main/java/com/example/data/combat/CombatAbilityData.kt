@@ -48,6 +48,7 @@ object CombatAbilityData {
             ?.replaceFirstChar { it.uppercase() }
         val ailment = listOf("poison", "burn", "bleed", "shock").firstOrNull { text.contains(it) }
         val position = when {
+            text.contains("left or right") -> "side"
             text.contains("adjacent") -> "adjacent"
             text.contains("left") -> "left"
             text.contains("right") -> "right"
@@ -70,18 +71,20 @@ object CombatAbilityData {
             text.contains("heal") && text.contains("adjacent") && itemType != null -> "heal_if_adjacent_type"
             text.contains("heal") && text.contains("magic") && (text.contains("left") || text.contains("right")) -> "heal_if_side_magic"
             text.contains("crit") && text.contains("each adjacent") -> "gain_stat_per_adjacent_type"
+            text.contains("give") && text.contains("damage") && (text.contains("left") || text.contains("right")) -> "buff_position_stat"
             text.contains("give") && text.contains("shield") && text.contains("adjacent") && itemType != null -> "buff_adjacent_type_stat"
             text.contains("inflict") && ailment != null && text.contains("adjacent") && itemType != null -> "ailment_if_adjacent_type"
             text.contains("inflict") && ailment != null && itemType != null && (text.contains("left") || text.contains("right")) -> "ailment_if_position_type"
             text.contains("gain") && text.contains("shield") && text.contains("adjacent") && itemType != null -> "gain_block_if_adjacent_type"
             text.contains("gain") && text.contains("shield") && itemType != null && position != "self" -> "gain_block_if_position_type"
             text.contains("gain") && (text.contains("damage") || text.contains("crit") || text.contains("multicast") || text.contains("heal")) && itemType != null && position != "self" -> "gain_stat_if_position_type"
+            text.contains("gain") && (text.contains("bleed") || text.contains("burn") || text.contains("poison") || text.contains("lifesteal")) && text.contains("every trigger") -> "gain_self_stat"
             text.contains("gain") && text.contains("crit") && text.contains("each adjacent") -> "gain_stat_per_adjacent_type"
             text.contains("shield") && text.contains("mascot") && text.contains("adjacent") -> "adjacent_type_count_shield"
             text.contains("shock") -> "self_and_enemy_shock_ramp"
             text.contains("crit") && text.contains("damage") -> "self_damage_on_crit"
             text.contains("burn") && (text.contains("non-crit") || text.contains("noncrit")) -> "chance_self_burn_on_non_crit"
-            text.contains("above") && text.contains("crit") -> "buff_item_above_crit_chance"
+            (text.contains("above") || text.contains("top")) && text.contains("crit") -> "buff_item_above_crit_chance"
             text.contains("mascot") && text.contains("heal") && text.contains("adjacent") -> "heal_if_adjacent_type"
             text.contains("mascot") && text.contains("heal") -> "gain_stat_if_position_type"
             text.contains("bleed") && text.contains("crit") -> "bleed_on_crit"
@@ -90,7 +93,7 @@ object CombatAbilityData {
             text.contains("weapon") && text.contains("shield") -> "shield_if_side_weapon"
             text.contains("burn") && text.contains("tag") -> "burn_per_adjacent_tag"
             text.contains("cooldown") -> "reduce_own_remaining_cooldown"
-            text.contains("damage") && text.contains("left") -> "gain_stat_if_position_type"
+            text.contains("damage") && text.contains("left") -> "buff_position_stat"
             text.contains("bottom") && text.contains("mascot") -> "bottom_mascot_multicast"
             text.contains("magic") && text.contains("side") -> "heal_if_side_magic"
             text.contains("block") -> "on_trigger_gain_block"
@@ -115,11 +118,15 @@ object CombatAbilityData {
             "change_charge" -> {
                 extra["amount"] = amount
                 extra["position"] = position
+                if (itemType != null) extra["required_item_type"] = itemType
             }
             "restore_right_charge" -> extra["charge_restore"] = amount
             "heal_if_adjacent_type" -> extra["heal"] = amount
             "heal_if_side_magic" -> extra["heal"] = amount
-            "heal_per_adjacent_type" -> extra["heal_per_item"] = amount
+            "heal_per_adjacent_type" -> {
+                extra["heal_per_item"] = amount
+                if (itemType != null) extra["required_item_type"] = itemType
+            }
             "gain_block_if_position_type", "gain_block_if_adjacent_type" -> extra["block"] = amount
             "gain_stat_if_position_type" -> {
                 extra["stat_name"] = when {
@@ -133,6 +140,21 @@ object CombatAbilityData {
             }
             "gain_stat_per_adjacent_type" -> {
                 extra["stat_name"] = if (text.contains("crit")) "crit" else "damage"
+                extra["amount"] = amount
+            }
+            "gain_self_stat" -> {
+                extra["stat_name"] = when {
+                    text.contains("bleed") -> "bleed"
+                    text.contains("burn") -> "burn"
+                    text.contains("poison") -> "poison"
+                    text.contains("lifesteal") -> "lifesteal"
+                    else -> "damage"
+                }
+                extra["amount"] = amount
+            }
+            "buff_position_stat" -> {
+                extra["position"] = position
+                extra["stat_name"] = if (text.contains("damage")) "damage" else "shield"
                 extra["amount"] = amount
             }
             "buff_adjacent_type_stat" -> {
