@@ -210,9 +210,9 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
     battlePlaybackJob?.cancel()
     _uiState.update {
       it.copy(
-        activeModeLobby = mode,
+        activeModeLobby = null,
         selectedMatchMode = mode,
-        showUnitTagSelection = false,
+        showUnitTagSelection = true,
         showTraitSelection = false,
         showShopScreen = false,
         showBattleScreen = false,
