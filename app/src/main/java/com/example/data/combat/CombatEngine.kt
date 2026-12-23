@@ -27,7 +27,6 @@ class CombatEngine {
     private var winner = ""
     private var finishReason = ""
     private val towers = mutableListOf<TowerCombatState>()
-    private var chainResolutionsThisEvent = 0
     private val chainQueue = mutableListOf<ChainBranch>()
     private var resolvingChain = false
     private val log = mutableListOf<CombatEvent>()
