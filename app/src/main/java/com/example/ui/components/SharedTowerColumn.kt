@@ -916,7 +916,7 @@ private fun ExpoTowerSlotCard(
   val entity = item.entity
 
   val style = when (entity.rarityTier) {
-    ItemRarityTier.THREE_CRIMSON -> TowerCardStyle(
+    ItemRarityTier.THREE_CRIMSON, ItemRarityTier.LEGENDARY -> TowerCardStyle(
       outerBorder = Color(0xFFB83B58),
       glowCenter = Color(0xFFFFEEF2),
       glowEdge = Color(0xFFF0718D),
@@ -924,7 +924,7 @@ private fun ExpoTowerSlotCard(
       footerLine = Color(0xFFEA9FB0),
       flagColor = Color(0xFFD13457),
     )
-    ItemRarityTier.TWO_PURPLE -> TowerCardStyle(
+    ItemRarityTier.TWO_PURPLE, ItemRarityTier.EPIC -> TowerCardStyle(
       outerBorder = Color(0xFF773DB6),
       glowCenter = Color(0xFFF5EEFF),
       glowEdge = Color(0xFFB47CEE),
@@ -932,7 +932,7 @@ private fun ExpoTowerSlotCard(
       footerLine = Color(0xFFCEAAEE),
       flagColor = Color(0xFF662CB0),
     )
-    ItemRarityTier.ONE_GOLD -> TowerCardStyle(
+    ItemRarityTier.ONE_GOLD, ItemRarityTier.UNCOMMON -> TowerCardStyle(
       outerBorder = Color(0xFFB8801B),
       glowCenter = Color(0xFFFFFBE2),
       glowEdge = Color(0xFFF4C550),
@@ -940,7 +940,15 @@ private fun ExpoTowerSlotCard(
       footerLine = Color(0xFFEAC977),
       flagColor = Color(0xFFD5931D),
     )
-    ItemRarityTier.ONE_SILVER -> TowerCardStyle(
+    ItemRarityTier.RARE -> TowerCardStyle(
+      outerBorder = Color(0xFF2878B8),
+      glowCenter = Color(0xFFEAF5FF),
+      glowEdge = Color(0xFF78B8E8),
+      footerBg = Color(0xFFF7FBFF),
+      footerLine = Color(0xFFB7D9F2),
+      flagColor = Color(0xFF2563EB),
+    )
+    ItemRarityTier.ONE_SILVER, ItemRarityTier.COMMON -> TowerCardStyle(
       outerBorder = Color(0xFF6B89A8),
       glowCenter = Color(0xFFFFFFFF),
       glowEdge = Color(0xFFBED3E8),
