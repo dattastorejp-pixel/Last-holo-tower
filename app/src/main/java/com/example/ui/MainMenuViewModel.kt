@@ -786,15 +786,16 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
       entityStats.forEach { (key, value) ->
         if (value != null && value > 0 && key !in bonuses) bonuses[key] = value.toDouble()
       }
-      if (bonuses.isEmpty()) {
+      val addedTypeMatch = Regex("""(?i)(?:add|give)\s+item\s+type\s*:?\s*([a-z]+)|(?:add|give)\s+(?:an?\s+)?([a-z]+)\s+(?:item\s+)?type""").find(consumableText)
+      val addedType = addedTypeMatch?.groupValues?.drop(1)?.firstOrNull { it.isNotBlank() }
+
+      if (bonuses.isEmpty() && addedType == null) {
         return@update state.copy(shopState = shop.copy(statusBanner = "${cEntity.name} has no supported consumable effect."))
       }
 
       val nextBonuses = target.permanentBonusStats.toMutableMap().apply {
         bonuses.forEach { (key, amount) -> this[key] = (this[key] ?: 0.0) + amount }
       }
-      val addedTypeMatch = Regex("""(?i)(?:add|give)\s+item\s+type\s*:?\s*([a-z]+)|(?:add|give)\s+(?:an?\s+)?([a-z]+)\s+(?:item\s+)?type""").find(consumableText)
-      val addedType = addedTypeMatch?.groupValues?.drop(1)?.firstOrNull { it.isNotBlank() }
       val nextAddedTypes = (target.addedItemTypes + listOfNotNull(addedType)).distinct()
       targetSlots[resolvedIdx] = target.copy(
         permanentBonusStats = nextBonuses,
