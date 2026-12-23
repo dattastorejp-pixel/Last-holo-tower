@@ -39,66 +39,127 @@ object CombatAbilityData {
 
     fun fromLegacyDescription(description: String, trigger: String = "on_activate"): CombatAbility {
         val text = description.lowercase()
-        val number = Regex("""\+(\d+)""").find(text)?.groupValues?.get(1)?.toIntOrNull()
-        val extra = when {
-            text.contains("heal") && text.contains("poison") -> mapOf(
-                "heal_per_stack" to (Regex("""\+(\d+)\s+per poison""").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 2.0),
-                "maximum_heal" to (Regex("""max\s*\+?(\d+)""").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 6.0),
-            )
-            text.contains("magic") && text.contains("poison") -> mapOf(
-                "enemy_poison" to (number ?: 1),
-                "conditions" to listOf(mapOf("position" to "left", "item_type" to "Magic")),
-            )
-            text.contains("shield") && text.contains("mascot") -> mapOf(
-                "required_item_type" to "Mascot",
-                "shield_per_matching_item" to (number ?: 1),
-            )
-            text.contains("gold") -> mapOf("gold" to (number ?: 3))
-            text.contains("block") -> mapOf("block_bonus" to (number ?: 1))
-            text.contains("burn") && text.contains("non-crit") -> mapOf(
-                "chance_percent" to (Regex("""(\d+)\s*%""").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 5.0),
-                "burn" to 1,
-            )
-            text.contains("bleed") && text.contains("crit") -> mapOf("bleed" to (number ?: 3))
-            text.contains("lifesteal") -> mapOf("lifesteal_bonus_each_trigger" to (number ?: 5))
-            text.contains("cooldown") -> mapOf("cooldown_reduction" to (Regex("""(\d+(?:\.\d+)?)s""").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.3))
-            text.contains("damage") && text.contains("left") -> mapOf("damage_bonus" to (number ?: 10))
-            text.contains("adjacent") && text.contains("mascot") && text.contains("heal") -> mapOf(
-                "required_item_type" to "Mascot",
-                "heal" to (number ?: 2),
-            )
-            text.contains("left") && text.contains("magic") && text.contains("poison") -> mapOf(
-                "enemy_poison" to (number ?: 1),
-                "conditions" to listOf(mapOf("position" to "left", "item_type" to "Magic")),
-            )
-            else -> emptyMap()
+        if (text.isBlank()) return CombatAbility(effectType = "none", trigger = trigger)
+
+        val amount = Regex("""(?:\\+|gain\\s+)(\\d+)""", RegexOption.IGNORE_CASE)
+            .find(text)?.groupValues?.get(1)?.toIntOrNull() ?: 1
+        val itemType = listOf("mascot", "magic", "weapon", "gear", "food")
+            .firstOrNull { text.contains(it) }
+            ?.replaceFirstChar { it.uppercase() }
+        val ailment = listOf("poison", "burn", "bleed", "shock").firstOrNull { text.contains(it) }
+        val position = when {
+            text.contains("adjacent") -> "adjacent"
+            text.contains("left") -> "left"
+            text.contains("right") -> "right"
+            text.contains("above") || text.contains("top") -> "above"
+            text.contains("below") || text.contains("bottom") -> "below"
+            else -> "self"
         }
+        val condition = if (itemType != null && position != "self") {
+            mapOf("conditions" to listOf(mapOf("position" to position, "item_type" to itemType)))
+        } else emptyMap()
+
         val effect = when {
-            text.isBlank() -> "none"
             text.contains("heal") && text.contains("poison") -> "heal_per_enemy_poison"
-            text.contains("magic") && text.contains("poison") -> "left_magic_enemy_poison"
+            text.contains("magic") && text.contains("poison") && text.contains("left") -> "left_magic_enemy_poison"
             text.contains("chance") && text.contains("self") && text.contains("poison") -> "enemy_poison_ramp_and_chance_self_poison"
             text.contains("poison") && text.contains("self") -> "flat_self_poison"
+            text.contains("restore") && text.contains("charge") && text.contains("right") -> "restore_right_charge"
+            text.contains("give") && text.contains("charge") -> "change_charge"
+            text.contains("heal") && text.contains("per adjacent") -> "heal_per_adjacent_type"
+            text.contains("heal") && text.contains("adjacent") && itemType != null -> "heal_if_adjacent_type"
+            text.contains("heal") && text.contains("magic") && (text.contains("left") || text.contains("right")) -> "heal_if_side_magic"
+            text.contains("crit") && text.contains("each adjacent") -> "gain_stat_per_adjacent_type"
+            text.contains("give") && text.contains("shield") && text.contains("adjacent") && itemType != null -> "buff_adjacent_type_stat"
+            text.contains("inflict") && ailment != null && text.contains("adjacent") && itemType != null -> "ailment_if_adjacent_type"
+            text.contains("inflict") && ailment != null && itemType != null && (text.contains("left") || text.contains("right")) -> "ailment_if_position_type"
+            text.contains("gain") && text.contains("shield") && text.contains("adjacent") && itemType != null -> "gain_block_if_adjacent_type"
+            text.contains("gain") && text.contains("shield") && itemType != null && position != "self" -> "gain_block_if_position_type"
+            text.contains("gain") && (text.contains("damage") || text.contains("crit") || text.contains("multicast") || text.contains("heal")) && itemType != null && position != "self" -> "gain_stat_if_position_type"
+            text.contains("gain") && text.contains("crit") && text.contains("each adjacent") -> "gain_stat_per_adjacent_type"
             text.contains("shield") && text.contains("mascot") && text.contains("adjacent") -> "adjacent_type_count_shield"
             text.contains("shock") -> "self_and_enemy_shock_ramp"
             text.contains("crit") && text.contains("damage") -> "self_damage_on_crit"
             text.contains("burn") && (text.contains("non-crit") || text.contains("noncrit")) -> "chance_self_burn_on_non_crit"
             text.contains("above") && text.contains("crit") -> "buff_item_above_crit_chance"
             text.contains("mascot") && text.contains("heal") && text.contains("adjacent") -> "heal_if_adjacent_type"
-            text.contains("mascot") && text.contains("heal") -> "left_mascot_self_heal_ramp"
+            text.contains("mascot") && text.contains("heal") -> "gain_stat_if_position_type"
             text.contains("bleed") && text.contains("crit") -> "bleed_on_crit"
             text.contains("lifesteal") -> "self_lifesteal_ramp"
-            text.contains("charge") && text.contains("right") -> "restore_right_charge"
             text.contains("gold") -> "gain_gold"
             text.contains("weapon") && text.contains("shield") -> "shield_if_side_weapon"
             text.contains("burn") && text.contains("tag") -> "burn_per_adjacent_tag"
             text.contains("cooldown") -> "reduce_own_remaining_cooldown"
-            text.contains("left") && text.contains("damage") -> "buff_left_item_damage"
+            text.contains("damage") && text.contains("left") -> "gain_stat_if_position_type"
             text.contains("bottom") && text.contains("mascot") -> "bottom_mascot_multicast"
             text.contains("magic") && text.contains("side") -> "heal_if_side_magic"
             text.contains("block") -> "on_trigger_gain_block"
-            text.contains("consumable") -> "consumable_add_stats"
+            text.contains("random") && ailment != null -> "random_enemy_ailment"
             else -> "none"
+        }
+
+        val extra = linkedMapOf<String, Any>()
+        extra.putAll(condition)
+        if (itemType != null) extra["required_item_type"] = itemType
+        when (effect) {
+            "heal_per_enemy_poison" -> {
+                extra["heal_per_stack"] = Regex("""\\+(\\d+)\\s+per poison""").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 2.0
+                extra["maximum_heal"] = Regex("""max\\s*\\+?(\\d+)""").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 6.0
+            }
+            "left_magic_enemy_poison" -> extra["enemy_poison"] = amount
+            "enemy_poison_ramp_and_chance_self_poison" -> {
+                extra["self_poison_chance_percent"] = Regex("""(\\d+)\\s*%""").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 30.0
+                extra["self_poison"] = 1
+            }
+            "flat_self_poison" -> extra["poison"] = amount
+            "change_charge" -> {
+                extra["amount"] = amount
+                extra["position"] = position
+            }
+            "restore_right_charge" -> extra["charge_restore"] = amount
+            "heal_if_adjacent_type" -> extra["heal"] = amount
+            "heal_if_side_magic" -> extra["heal"] = amount
+            "heal_per_adjacent_type" -> extra["heal_per_item"] = amount
+            "gain_block_if_position_type", "gain_block_if_adjacent_type" -> extra["block"] = amount
+            "gain_stat_if_position_type" -> {
+                extra["stat_name"] = when {
+                    text.contains("damage") -> "damage"
+                    text.contains("crit") -> "crit"
+                    text.contains("multicast") -> "multicast"
+                    text.contains("heal") -> "heal"
+                    else -> "damage"
+                }
+                extra["amount"] = amount
+            }
+            "gain_stat_per_adjacent_type" -> {
+                extra["stat_name"] = if (text.contains("crit")) "crit" else "damage"
+                extra["amount"] = amount
+            }
+            "buff_adjacent_type_stat" -> {
+                extra["stat_name"] = "shield"
+                extra["amount"] = amount
+            }
+            "ailment_if_position_type", "ailment_if_adjacent_type" -> {
+                extra["ailment"] = ailment ?: "poison"
+                extra["amount"] = amount
+            }
+            "random_enemy_ailment" -> extra["amount"] = amount
+            "self_damage_on_crit" -> extra["damage_bonus"] = amount
+            "chance_self_burn_on_non_crit" -> {
+                extra["chance_percent"] = Regex("""(\\d+)\\s*%""").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 5.0
+                extra["burn"] = 1
+            }
+            "buff_item_above_crit_chance" -> extra["crit_chance_bonus"] = amount
+            "self_lifesteal_ramp" -> extra["lifesteal_bonus_each_trigger"] = amount
+            "gain_gold" -> extra["gold"] = amount
+            "on_trigger_gain_block" -> extra["block_bonus"] = amount
+            "reduce_own_remaining_cooldown" -> extra["cooldown_reduction"] = Regex("""(\\d+(?:\\.\\d+)?)s""").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.3
+            "burn_per_adjacent_tag" -> {
+                extra["unit_tag"] = "JP: Gen 4"
+                extra["burn_per_matching_item"] = amount
+            }
+            "adjacent_type_count_shield" -> extra["shield_per_matching_item"] = amount
+            "left_mascot_self_heal_ramp" -> extra["heal_bonus_each_trigger"] = amount
         }
         return CombatAbility(effectType = effect, trigger = trigger, extra = extra)
     }
