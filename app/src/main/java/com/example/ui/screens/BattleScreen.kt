@@ -268,6 +268,7 @@ fun BattleScreen(
         towerSlots = shop.towerSlots,
         selectedTowerIndex = if (live.isActive) live.activePlayerSlot else null,
         triggerPulseId = if (live.isActive) live.playerPulseId else 0,
+        runtimeTemporaryBonusStats = live.playerItemTemporaryBonusStats,
         towerHp = displayedPlayerHp,
         maxTowerHp = displayedPlayerMaxHp,
         towerLevel = shop.level,
