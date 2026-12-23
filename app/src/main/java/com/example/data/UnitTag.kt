@@ -54,8 +54,10 @@ object UnitTagCatalog {
   }
 
   /**
-   * Resolve all UnitTags associated with an item (via packId/secondaryPackId and legacy tag).
+   * Resolve the item's single fixed Unit Tag. Secondary pack metadata is intentionally
+   * ignored so a catalogue item can never appear in two selectable Unit Tag pools.
    */
+  @Suppress("UNUSED_PARAMETER")
   fun unitTagsForPack(packId: String?, secondaryPackId: String? = null, legacyTag: String = ""): Set<UnitTag> {
     val tags = mutableSetOf<UnitTag>()
     fun mapPack(id: String?) {
