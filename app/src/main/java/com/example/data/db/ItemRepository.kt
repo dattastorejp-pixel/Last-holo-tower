@@ -41,7 +41,7 @@ class ItemRepository(
 
       return rows.drop(1).mapIndexedNotNull { index, cols ->
         if (cols.isEmpty() || cols[0].isBlank()) return@mapIndexedNotNull null
-        val padded = cols + List((19 - cols.size).coerceAtLeast(0)) { "" }
+        val padded = cols + List((20 - cols.size).coerceAtLeast(0)) { "" }
 
         val name = padded[0].trim()
         val slug = name.lowercase()
@@ -59,12 +59,14 @@ class ItemRepository(
           name.contains(token, ignoreCase = true)
         }
 
-        val rarity = when {
-          cost >= 31 -> ItemRarityTier.THREE_CRIMSON
-          cost >= 28 -> ItemRarityTier.TWO_PURPLE
-          cost >= 25 -> ItemRarityTier.ONE_GOLD
-          else -> ItemRarityTier.ONE_SILVER
-        }
+        val explicitRarity = padded[19].trim()
+        val rarity = ItemRarityTier.entries.firstOrNull { it.name.equals(explicitRarity, ignoreCase = true) }
+          ?: when {
+            cost >= 31 -> ItemRarityTier.THREE_CRIMSON
+            cost >= 28 -> ItemRarityTier.TWO_PURPLE
+            cost >= 25 -> ItemRarityTier.ONE_GOLD
+            else -> ItemRarityTier.ONE_SILVER
+          }
 
         GameItemEntity(
           id = stableItemId(name),
