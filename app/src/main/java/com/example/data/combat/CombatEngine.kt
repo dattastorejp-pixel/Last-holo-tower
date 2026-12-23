@@ -290,6 +290,20 @@ class CombatEngine {
 
         applyActivationAbility(side, enemySide, slot, item, abilityType)
         towers[side].items[slot] = item
+        val summary = buildString {
+            append(item.name)
+            if (dealt > 0.0) {
+                append(": ${dealt.toInt()} DMG")
+                if (isCritical) append(" CRIT!")
+            } else if (blockAmt > 0.0) {
+                append(": +${blockAmt.toInt()} BLK")
+            } else if (heal > 0.0) {
+                append(": +${heal.toInt()} HP")
+            } else {
+                append(" activated")
+            }
+        }
+        log(elapsed, summary, side, "attack", slot = slot, damageDealt = dealt, isCrit = isCritical)
         checkBattleEnd()
     }
 
@@ -508,6 +522,12 @@ class CombatEngine {
     }
 
     private fun resolveAilmentTick() {
+        val anyAilments = (0..1).any { side ->
+            (towers[side].ailments[Ailment.BURN] ?: 0) > 0 ||
+                (towers[side].ailments[Ailment.BLEED] ?: 0) > 0 ||
+                (towers[side].ailments[Ailment.POISON] ?: 0) > 0 ||
+                (towers[side].ailments[Ailment.SHOCK] ?: 0) > 0
+        }
         for (side in 0 until 2) {
             val burnStacks = towers[side].ailments[Ailment.BURN] ?: 0
             val bleedStacks = towers[side].ailments[Ailment.BLEED] ?: 0
@@ -547,6 +567,9 @@ class CombatEngine {
                 towers[side].ailments[Ailment.POISON] = poisonStacks - 1
             }
         }
+        if (anyAilments) {
+            log(elapsed, "Ailments dealt periodic damage", 0, "ailment")
+        }
         checkBattleEnd()
     }
 
@@ -556,6 +579,7 @@ class CombatEngine {
             val dmg = currentHp * overtimeRatePercent / 100.0
             dealDamage(side, dmg, bypassBlock = false)
         }
+        log(elapsed, "Overtime ${overtimeRatePercent.toInt()}% surge", 0, "overtime")
         checkBattleEnd()
     }
 
@@ -619,6 +643,7 @@ class CombatEngine {
             }
         }
         finished = true
+        log(elapsed, "$result wins! $reason", if (result == "PLAYER") 0 else 1, "end")
     }
 
     private fun applyBattleEndAbility(side: Int, slot: Int, item: CombatItem) {
@@ -664,8 +689,36 @@ class CombatEngine {
         return if (t.startsWith("on_")) t.substring(3) else t
     }
 
-    private fun log(time: Double, message: String, side: Int, type: String) {
-        log.add(CombatEvent(time, message, side, type))
+    private fun log(
+        time: Double,
+        message: String,
+        side: Int,
+        type: String,
+        slot: Int = -1,
+        damageDealt: Double = 0.0,
+        isCrit: Boolean = false,
+    ) {
+        val p = towers.getOrNull(0)
+        val e = towers.getOrNull(1)
+        log.add(
+            CombatEvent(
+                time = time,
+                message = message,
+                side = side,
+                type = type,
+                slot = slot,
+                playerHp = p?.hp ?: 0.0,
+                playerMaxHp = p?.maxHp ?: 0.0,
+                playerBlock = p?.block ?: 0.0,
+                playerAilments = p?.ailments?.mapKeys { it.key.name.lowercase() }?.mapValues { it.value } ?: emptyMap(),
+                enemyHp = e?.hp ?: 0.0,
+                enemyMaxHp = e?.maxHp ?: 0.0,
+                enemyBlock = e?.block ?: 0.0,
+                enemyAilments = e?.ailments?.mapKeys { it.key.name.lowercase() }?.mapValues { it.value } ?: emptyMap(),
+                damageDealt = damageDealt,
+                isCrit = isCrit,
+            ),
+        )
     }
 
     private fun randomize() {}

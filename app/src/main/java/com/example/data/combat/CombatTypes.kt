@@ -125,6 +125,17 @@ data class CombatEvent(
     val message: String,
     val side: Int,
     val type: String,
+    val slot: Int = -1,
+    val playerHp: Double = 0.0,
+    val playerMaxHp: Double = 0.0,
+    val playerBlock: Double = 0.0,
+    val playerAilments: Map<String, Int> = emptyMap(),
+    val enemyHp: Double = 0.0,
+    val enemyMaxHp: Double = 0.0,
+    val enemyBlock: Double = 0.0,
+    val enemyAilments: Map<String, Int> = emptyMap(),
+    val damageDealt: Double = 0.0,
+    val isCrit: Boolean = false,
 )
 
 fun clamp01(v: Double): Double = max(0.0, min(1.0, v))

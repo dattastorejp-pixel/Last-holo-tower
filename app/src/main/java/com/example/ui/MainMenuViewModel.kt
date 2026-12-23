@@ -26,6 +26,7 @@ import com.example.data.combat.BattleRunner
 import com.example.data.combat.BattleRunner.BattleOutcomeDelta
 import com.example.data.combat.CombatEngine
 import com.example.data.combat.EnemyTowerGenerator
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -76,6 +77,12 @@ data class LiveBattleState(
     val enemyMaxHp: Double = 800.0,
     val enemyBlock: Double = 0.0,
     val enemyAilments: Map<String, Int> = emptyMap(),
+    val activePlayerSlot: Int? = null,
+    val activeEnemySlot: Int? = null,
+    val playerPulseId: Int = 0,
+    val enemyPulseId: Int = 0,
+    val lastActionLabel: String = "",
+    val goldGained: Int = 0,
     val battleLog: List<String> = emptyList(),
     val outcome: BattleOutcome = BattleOutcome.NONE,
 )
@@ -174,6 +181,8 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
   private val _liveBattle = MutableStateFlow(LiveBattleState())
   val liveBattle: StateFlow<LiveBattleState> = _liveBattle.asStateFlow()
 
+  private var battlePlaybackJob: Job? = null
+
   init {
     viewModelScope.launch {
       repository.ensureSeeded()
@@ -189,7 +198,10 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
     _uiState.update {
       it.copy(
         activeModeLobby = mode,
+        showUnitTagSelection = false,
+        showTraitSelection = false,
         showShopScreen = false,
+        showBattleScreen = false,
         showCollectionScreen = false,
         showHistoryScreen = false,
         activePlaceholder = null,
@@ -200,6 +212,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun closeModeLobby() {
+    battlePlaybackJob?.cancel()
     _uiState.update {
       it.copy(
         activeModeLobby = null,
@@ -215,6 +228,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
     _uiState.update {
       it.copy(
         showUnitTagSelection = true,
+        showTraitSelection = false,
         showShopScreen = false,
         showCollectionScreen = false,
         showHistoryScreen = false,
@@ -230,6 +244,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
   fun openTraitSelection() {
     _uiState.update {
       it.copy(
+        showUnitTagSelection = false,
         showTraitSelection = true,
         showShopScreen = false,
         activePlaceholder = null,
@@ -283,11 +298,10 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
     // Convert to ActiveTrait entries
     val newTraits = mutableListOf<ActiveTrait>()
     for (idx in wonTraitIndices) {
-      val traitId = "trait_${idx + 1}"
-      val def = TraitCatalog.getTrait(traitId)
+      val def = TraitCatalog.ALL_TRAITS.getOrNull(idx)
       if (def != null) {
         // Check if already active, increment stack
-        val existing = newTraits.find { it.definition.id == traitId }
+        val existing = newTraits.find { it.definition.id == def.id }
         if (existing != null) {
           newTraits.remove(existing)
           newTraits.add(ActiveTrait(def, existing.stackCount + 1))
@@ -401,6 +415,8 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
     }
     _uiState.update {
       it.copy(
+        showUnitTagSelection = false,
+        showTraitSelection = false,
         showShopScreen = true,
         showBattleScreen = false,
         isYagooBossBattle = false,
@@ -447,21 +463,15 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun openBattleFromShop() {
+    battlePlaybackJob?.cancel()
     val state = _uiState.value
     val shop = state.shopState
     val pool = state.items
 
-    val enemyItems = EnemyTowerGenerator.generate(
+    val enemyEntities = EnemyTowerGenerator.generateEntities(
       day = shop.day,
-      level = shop.level,
       pool = pool,
-      enemyMaxHp = shop.maxTowerHp.toDouble(),
     )
-    val enemyEntities: List<GameItemEntity?> = List(9) { idx ->
-      enemyItems.getOrNull(idx)?.let { ci ->
-        pool.firstOrNull { it.drawableKey == ci.itemId }
-      }
-    }
 
     _liveBattle.value = LiveBattleState(
       isActive = false,
@@ -491,6 +501,15 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun openYagooBossBattle() {
+    battlePlaybackJob?.cancel()
+    val hp = _uiState.value.shopState.maxTowerHp.toDouble()
+    _liveBattle.value = LiveBattleState(
+      isActive = false,
+      playerHp = hp,
+      playerMaxHp = hp,
+      enemyHp = hp,
+      enemyMaxHp = hp,
+    )
     _uiState.update { state ->
       state.copy(
         previousRunEndReason = state.runEndReason,
@@ -511,6 +530,8 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun returnToShopFromBattle() {
+    battlePlaybackJob?.cancel()
+    _liveBattle.update { it.copy(isActive = false, activePlayerSlot = null, activeEnemySlot = null) }
     _uiState.update { state ->
       if (state.isYagooBossBattle) {
         state.copy(
@@ -664,6 +685,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun returnToMainMenuFromRunEnd() {
+    battlePlaybackJob?.cancel()
     _uiState.update {
       it.copy(
         runEndReason = null,
@@ -1088,7 +1110,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
     val shop = state.shopState
     val modifiers = TraitModifierCalculator.calculate(shop.activeTraits)
 
-    if (state.showBattleScreen && state.battleOutcome != BattleOutcome.NONE) {
+    if (_liveBattle.value.isActive || (state.showBattleScreen && state.battleOutcome != BattleOutcome.NONE)) {
       _uiState.update {
         it.copy(
           shopState = shop.copy(statusBanner = "Battle already in progress.")
@@ -1097,6 +1119,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
       return
     }
 
+    val playerSlotIndices = shop.towerSlots.mapIndexedNotNull { idx, item -> if (item != null) idx else null }
     val playerItems = shop.towerSlots.filterNotNull()
     if (playerItems.isEmpty()) {
       _uiState.update {
@@ -1120,6 +1143,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
       BattleRunner.toCombatItem(owned, modifiers)
     }
 
+    val enemySlotIndices = shop.enemyTowerSlots.mapIndexedNotNull { idx, item -> if (item != null) idx else null }
     val enemyItems = when {
       state.isYagooBossBattle -> EnemyTowerGenerator.generateYagooBoss(
         day = shop.day,
@@ -1139,77 +1163,138 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
     }
 
     val engine = CombatEngine()
-    val result = engine.startBattle(combatItems, enemyItems, shop.maxTowerHp.toDouble())
-
-    _liveBattle.update {
-      it.copy(
-        isActive = true,
-        timerSeconds = 60,
-        isOvertime = false,
-        playerHp = result.initialPlayerSnapshot?.hp ?: shop.maxTowerHp.toDouble(),
-        playerMaxHp = result.initialPlayerSnapshot?.maxHp ?: shop.maxTowerHp.toDouble(),
-        playerBlock = result.initialPlayerSnapshot?.block ?: 0.0,
-        playerAilments = result.initialPlayerSnapshot?.ailments ?: emptyMap(),
-        enemyHp = result.initialEnemySnapshot?.hp ?: shop.maxTowerHp.toDouble(),
-        enemyMaxHp = result.initialEnemySnapshot?.maxHp ?: shop.maxTowerHp.toDouble(),
-        enemyBlock = result.initialEnemySnapshot?.block ?: 0.0,
-        enemyAilments = result.initialEnemySnapshot?.ailments ?: emptyMap(),
-        battleLog = result.battleLog,
-        outcome = BattleOutcome.NONE,
-      )
+    val result = engine.startBattle(combatItems, enemyItems, shop.maxTowerHp.toDouble(), modifiers)
+    val startPlayerMaxHp = (shop.maxTowerHp * modifiers.maxHpMult).toInt().coerceAtLeast(1).toDouble()
+    val startEnemyMaxHp = shop.enemyMaxTowerHp.coerceAtLeast(1).toDouble()
+    val finalOutcome = if (result.winner == "PLAYER") BattleOutcome.VICTORY else BattleOutcome.DEFEAT
+    val goldGainFinal = if (finalOutcome == BattleOutcome.VICTORY) {
+      (result.playerGoldGained * modifiers.goldMult).toInt()
+    } else {
+      0
     }
 
-    viewModelScope.launch {
-      val events = result.events.sortedBy { it.time }
+    _liveBattle.value = LiveBattleState(
+      isActive = true,
+      timerSeconds = 60,
+      isOvertime = false,
+      playerHp = startPlayerMaxHp,
+      playerMaxHp = startPlayerMaxHp,
+      playerBlock = 0.0,
+      playerAilments = emptyMap(),
+      enemyHp = startEnemyMaxHp,
+      enemyMaxHp = startEnemyMaxHp,
+      enemyBlock = 0.0,
+      enemyAilments = emptyMap(),
+      activePlayerSlot = null,
+      activeEnemySlot = null,
+      lastActionLabel = "Battle starting...",
+      goldGained = 0,
+      battleLog = emptyList(),
+      outcome = BattleOutcome.NONE,
+    )
+
+    battlePlaybackJob?.cancel()
+    battlePlaybackJob = viewModelScope.launch {
+      val sorted = result.events.sortedBy { it.time }
+      val maxKeyframes = 42
+      val keyframes = if (sorted.size <= maxKeyframes) {
+        sorted
+      } else {
+        val step = sorted.size.toDouble() / (maxKeyframes - 1)
+        (0 until maxKeyframes - 1).map { i -> sorted[(i * step).toInt().coerceIn(sorted.indices)] } + sorted.last()
+      }
+
       var lastTime = 0.0
-      for (event in events) {
-        val delayMs = ((event.time - lastTime) * 1000).toLong().coerceAtLeast(0).coerceAtMost(200)
-        if (delayMs > 0) {
-          delay(delayMs)
+      val streamedLog = mutableListOf<String>()
+      for (event in keyframes) {
+        val delayMs = if (event.time <= 0.0) {
+          110L
+        } else {
+          ((event.time - lastTime) * 350.0).toLong().coerceIn(90L, 240L)
         }
+        delay(delayMs)
         lastTime = event.time
 
+        val line = "T${event.time.toInt().toString().padStart(2, '0')}s [${if (event.side == 0) "P" else "E"}] ${event.message}"
+        streamedLog.add(line)
+
+        val mappedPlayerSlot = if (event.side == 0 && event.slot >= 0) {
+          playerSlotIndices.getOrNull(event.slot) ?: event.slot.takeIf { it in 0..8 }
+        } else {
+          null
+        }
+        val mappedEnemySlot = if (event.side == 1 && event.slot >= 0) {
+          if (state.isYagooBossBattle) event.slot.takeIf { it in 0..8 }
+          else enemySlotIndices.getOrNull(event.slot) ?: event.slot.takeIf { it in 0..8 }
+        } else {
+          null
+        }
+
         _liveBattle.update { battle ->
-          val updatedLog = battle.battleLog + listOf("T${event.time.toInt().toString().padStart(3, '0')}s [${if (event.side == 0) "P" else "E"}] ${event.message}")
-          val timerSeconds = (60.0 - event.time).coerceAtLeast(0.0).toInt()
           val isOvertime = event.time > 60.0
+          val timerSeconds = if (isOvertime) {
+            60 - (event.time - 60.0).toInt()
+          } else {
+            (60.0 - event.time).coerceAtLeast(0.0).toInt()
+          }
           battle.copy(
             timerSeconds = timerSeconds,
             isOvertime = isOvertime,
-            battleLog = updatedLog.takeLast(20),
+            playerHp = event.playerHp,
+            playerMaxHp = event.playerMaxHp.coerceAtLeast(1.0),
+            playerBlock = event.playerBlock,
+            playerAilments = event.playerAilments,
+            enemyHp = event.enemyHp,
+            enemyMaxHp = event.enemyMaxHp.coerceAtLeast(1.0),
+            enemyBlock = event.enemyBlock,
+            enemyAilments = event.enemyAilments,
+            activePlayerSlot = mappedPlayerSlot,
+            activeEnemySlot = mappedEnemySlot,
+            playerPulseId = if (mappedPlayerSlot != null) battle.playerPulseId + 1 else battle.playerPulseId,
+            enemyPulseId = if (mappedEnemySlot != null) battle.enemyPulseId + 1 else battle.enemyPulseId,
+            lastActionLabel = event.message,
+            battleLog = streamedLog.takeLast(80),
           )
         }
       }
 
-      _uiState.update {
-        it.copy(
-          battleOutcome = when (result.winner) {
-            "PLAYER" -> BattleOutcome.VICTORY
-            else -> BattleOutcome.DEFEAT
-          },
-        )
-      }
+      delay(220L)
 
-      _liveBattle.update {
-        it.copy(
+      val endP = result.initialPlayerSnapshot
+      val endE = result.initialEnemySnapshot
+      _liveBattle.update { battle ->
+        battle.copy(
           isActive = false,
-          outcome = when (result.winner) {
-            "PLAYER" -> BattleOutcome.VICTORY
-            else -> BattleOutcome.DEFEAT
-          },
+          playerHp = endP?.hp ?: battle.playerHp,
+          playerMaxHp = (endP?.maxHp ?: battle.playerMaxHp).coerceAtLeast(1.0),
+          playerBlock = endP?.block ?: battle.playerBlock,
+          playerAilments = endP?.ailments ?: battle.playerAilments,
+          enemyHp = endE?.hp ?: battle.enemyHp,
+          enemyMaxHp = (endE?.maxHp ?: battle.enemyMaxHp).coerceAtLeast(1.0),
+          enemyBlock = endE?.block ?: battle.enemyBlock,
+          enemyAilments = endE?.ailments ?: battle.enemyAilments,
+          activePlayerSlot = null,
+          activeEnemySlot = null,
+          goldGained = goldGainFinal,
+          battleLog = result.battleLog,
+          outcome = finalOutcome,
         )
       }
 
-      _uiState.update { state ->
-        val shop = state.shopState
-        val modifiers = TraitModifierCalculator.calculate(shop.activeTraits)
-        val goldGain = (result.playerGoldGained * modifiers.goldMult).toInt()
-        val xpGain = (result.xpGained * modifiers.xpMult).toInt()
+      _uiState.update { latest ->
+        val latestShop = latest.shopState
+        val latestMods = TraitModifierCalculator.calculate(latestShop.activeTraits)
+        val goldGain = if (finalOutcome == BattleOutcome.VICTORY) {
+          (result.playerGoldGained * latestMods.goldMult).toInt()
+        } else {
+          0
+        }
+        val xpGain = (result.xpGained * latestMods.xpMult).toInt()
 
-        val nextXp = shop.xp + xpGain
-        var newLevel = shop.level
+        val nextXp = latestShop.xp + xpGain
+        var newLevel = latestShop.level
         var remXp = nextXp
-        var newMaxHp = shop.maxTowerHp
+        var newMaxHp = latestShop.maxTowerHp
         var leveledUp = false
         while (remXp >= newLevel * 4 + 56) {
           remXp -= (newLevel * 4 + 56)
@@ -1219,29 +1304,33 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
         }
         newMaxHp = result.newMaxTowerHp.coerceAtLeast(newMaxHp)
 
-        val nextWins = if (!state.isYagooBossBattle && result.winner == "PLAYER") {
-          if (shop.isEndlessMode) shop.wins + 1 else (shop.wins + 1).coerceAtMost(shop.maxWins)
+        val nextWins = if (!latest.isYagooBossBattle && result.winner == "PLAYER") {
+          if (latestShop.isEndlessMode) latestShop.wins + 1 else (latestShop.wins + 1).coerceAtMost(latestShop.maxWins)
         } else {
-          shop.wins
+          latestShop.wins
         }
 
-        val nextHearts = if (!state.isYagooBossBattle && result.winner == "ENEMY") {
-          (shop.hearts - 1).coerceAtLeast(0)
+        val nextHearts = if (!latest.isYagooBossBattle && result.winner == "ENEMY") {
+          (latestShop.hearts - 1).coerceAtLeast(0)
         } else {
-          shop.hearts
+          latestShop.hearts
         }
 
-        state.copy(
+        val bossDamage = if (latest.isYagooBossBattle) {
+          ((endE?.maxHp ?: startEnemyMaxHp) - (endE?.hp ?: 0.0)).toInt().coerceAtLeast(0)
+        } else {
+          latest.playerDamageDealtToBoss
+        }
+
+        latest.copy(
           showBattleScreen = true,
-          battleOutcome = when (result.winner) {
-            "PLAYER" -> BattleOutcome.VICTORY
-            else -> BattleOutcome.DEFEAT
-          },
-          shopState = shop.copy(
-            gold = shop.gold + goldGain,
+          battleOutcome = finalOutcome,
+          playerDamageDealtToBoss = bossDamage,
+          shopState = latestShop.copy(
+            gold = latestShop.gold + goldGain,
             xp = remXp,
             level = newLevel,
-            maxXp = if (leveledUp) newLevel * 4 + 56 else shop.maxXp,
+            maxXp = if (leveledUp) newLevel * 4 + 56 else latestShop.maxXp,
             towerHp = newMaxHp,
             maxTowerHp = newMaxHp,
             wins = nextWins,

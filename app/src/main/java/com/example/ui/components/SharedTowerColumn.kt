@@ -1,5 +1,10 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -25,6 +30,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,6 +43,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -46,6 +54,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import com.example.data.ItemRarityTier
 import com.example.data.db.GameItemEntity
 import com.example.data.db.OwnedItem
@@ -225,6 +235,7 @@ fun SharedTowerColumn(
   gridTestTag: String = "tower_3x3_grid",
   perkTestTag: String = "tower_perk_badge",
   slotTestTagPrefix: String = "tower_slot",
+  triggerPulseId: Int = 0,
 ) {
   val palette = when {
     isBossTheme -> BossTowerPalette
@@ -336,10 +347,12 @@ fun SharedTowerColumn(
               verticalArrangement = Arrangement.spacedBy(rowVertGap),
             ) {
               for (row in 0 until 3) {
+                val rowHasPulse = triggerPulseId > 0 && selectedTowerIndex != null && (selectedTowerIndex / 3) == row
                 Row(
                   modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .zIndex(if (rowHasPulse) 3f else 0f),
                   horizontalArrangement = Arrangement.spacedBy(cardHorizGap),
                 ) {
                   for (col in 0 until 3) {
@@ -350,6 +363,8 @@ fun SharedTowerColumn(
                       item = item,
                       palette = palette,
                       selected = isSelected,
+                      triggerPulseKey = if (isSelected) triggerPulseId else 0,
+                      isEnemy = isEnemy,
                       compact = compact,
                       testTag = "${slotTestTagPrefix}_${row}_$col",
                       onClick = { onTapTowerSlot(slotIdx) },
@@ -820,10 +835,51 @@ private fun ExpoTowerSlotCard(
   testTag: String,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
+  triggerPulseKey: Int = 0,
+  isEnemy: Boolean = false,
 ) {
+  val pulseScale = remember { Animatable(1f) }
+  val pulseGlow = remember { Animatable(0f) }
+
+  LaunchedEffect(triggerPulseKey) {
+    if (triggerPulseKey > 0) {
+      coroutineScope {
+        launch {
+          pulseScale.snapTo(1f)
+          pulseScale.animateTo(
+            targetValue = 1.14f,
+            animationSpec = tween(durationMillis = 75, easing = FastOutSlowInEasing),
+          )
+          pulseScale.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+              dampingRatio = Spring.DampingRatioMediumBouncy,
+              stiffness = Spring.StiffnessMedium,
+            ),
+          )
+        }
+        launch {
+          pulseGlow.snapTo(0.95f)
+          pulseGlow.animateTo(
+            targetValue = 0f,
+            animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+          )
+        }
+      }
+    }
+  }
+
+  val pulseTransformModifier = Modifier
+    .zIndex(if (pulseScale.value > 1.01f) 5f else 0f)
+    .graphicsLayer {
+      scaleX = pulseScale.value
+      scaleY = pulseScale.value
+    }
+
   if (item == null) {
     Box(
       modifier = modifier
+        .then(pulseTransformModifier)
         .minimumInteractiveComponentSize()
         .clip(RoundedCornerShape(6.dp))
         .background(Brush.verticalGradient(listOf(palette.emptyTop, palette.emptyBot)))
@@ -852,7 +908,7 @@ private fun ExpoTowerSlotCard(
     return
   }
 
-  val entity = item!!.entity
+  val entity = item.entity
 
   val style = when (entity.rarityTier) {
     ItemRarityTier.THREE_CRIMSON -> TowerCardStyle(
@@ -897,14 +953,22 @@ private fun ExpoTowerSlotCard(
     else -> null
   }
 
+  val activeGlowTint = if (isEnemy) Color(0xFFFBBF24) else HoloCyanBright
+  val activeFrameColor = when {
+    pulseGlow.value > 0.05f -> activeGlowTint
+    selected -> Color(0xFF0EA5E9)
+    else -> style.outerBorder
+  }
+
   Box(
     modifier = modifier
+      .then(pulseTransformModifier)
       .minimumInteractiveComponentSize()
-      .shadow(if (selected) 5.dp else 2.5.dp, RoundedCornerShape(6.dp))
+      .shadow(if (selected || pulseGlow.value > 0.05f) 6.dp else 2.5.dp, RoundedCornerShape(6.dp))
       .clip(RoundedCornerShape(6.dp))
-      .background(if (selected) Color(0xFF0EA5E9) else style.outerBorder)
+      .background(activeFrameColor)
       .clickable(onClick = onClick)
-      .padding(if (selected) 2.dp else 1.5.dp)
+      .padding(if (selected || pulseGlow.value > 0.05f) 2.2.dp else 1.5.dp)
       .testTag(testTag),
   ) {
     Column(
@@ -959,6 +1023,22 @@ private fun ExpoTowerSlotCard(
             .fillMaxSize()
             .padding(start = 3.dp, end = 3.dp, top = 4.dp, bottom = 2.dp),
         )
+
+        if (pulseGlow.value > 0.01f) {
+          Box(
+            modifier = Modifier
+              .fillMaxSize()
+              .background(
+                Brush.radialGradient(
+                  colors = listOf(
+                    Color.White.copy(alpha = pulseGlow.value * 0.55f),
+                    activeGlowTint.copy(alpha = pulseGlow.value * 0.28f),
+                    Color.Transparent,
+                  ),
+                ),
+              ),
+          )
+        }
       }
 
       Box(

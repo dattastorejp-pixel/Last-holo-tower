@@ -88,6 +88,7 @@ fun BattleScreen(
   val shop = uiState.shopState
   val outcome = uiState.battleOutcome
   val isYagooBoss = uiState.isYagooBossBattle
+  val live by viewModel.liveBattle.collectAsStateWithLifecycle()
 
   Box(
     modifier = Modifier
@@ -238,7 +239,7 @@ fun BattleScreen(
               modifier = Modifier.size(16.dp),
             )
             Text(
-              text = "+0",
+              text = "+${live.goldGained}",
               style = MaterialTheme.typography.labelLarge.copy(
                 color = Color(0xFF78350F),
                 fontSize = 12.sp,
@@ -250,11 +251,22 @@ fun BattleScreen(
       }
 
       // SHARED TOWER LAYER: exact same size & (x, y) anchor as ShopScreen
+      val displayedPlayerHp = if (live.isActive || outcome != BattleOutcome.NONE) {
+        live.playerHp.toInt().coerceAtLeast(0)
+      } else {
+        shop.towerHp
+      }
+      val displayedPlayerMaxHp = if (live.isActive || outcome != BattleOutcome.NONE) {
+        live.playerMaxHp.toInt().coerceAtLeast(1)
+      } else {
+        shop.maxTowerHp
+      }
       SharedTowerColumn(
         towerSlots = shop.towerSlots,
-        selectedTowerIndex = null,
-        towerHp = if (outcome == BattleOutcome.DEFEAT) 0 else shop.towerHp,
-        maxTowerHp = shop.maxTowerHp,
+        selectedTowerIndex = if (live.isActive) live.activePlayerSlot else null,
+        triggerPulseId = if (live.isActive) live.playerPulseId else 0,
+        towerHp = displayedPlayerHp,
+        maxTowerHp = displayedPlayerMaxHp,
         towerLevel = shop.level,
         day = shop.day,
         compact = compact,
@@ -276,7 +288,7 @@ fun BattleScreen(
           .testTag("battle_player_tower_column"),
       )
 
-      // CENTER ARENA: FIGHT! OR VICTORY / DEFEAT + Continue + Log + Status Stacks
+      // CENTER ARENA: FIGHT! OR LIVE BATTLE OR VICTORY / DEFEAT + Continue + Log + Status Stacks
       Box(
         modifier = Modifier
           .fillMaxSize()
@@ -286,80 +298,87 @@ fun BattleScreen(
             top = towerTopOffset,
           ),
       ) {
-        // Live battle overlay (timer, HP bars, ailments, log)
-        val live by viewModel.liveBattle.collectAsStateWithLifecycle()
-        if (live.isActive) {
-          LiveBattleOverlay(
-            live = live,
-            compact = compact,
-          )
-        }
-
-        if (outcome == BattleOutcome.NONE) {
-          ExpoImageButton(
-            resId = R.drawable.img_btn_battle_fight,
-            contentDescription = "Fight!",
-            aspectRatio = 467f / 184f,
-            height = if (compact) 54.dp else 66.dp,
-            testTag = "battle_fight_button",
-            enabled = shop.towerSlots.any { it != null } && !live.isActive,
-            onClick = { viewModel.runLiveCombat() },
-            modifier = Modifier.align(Alignment.Center),
-          )
-        } else {
-          val isVictory = outcome == BattleOutcome.VICTORY
-          val bannerText = if (isVictory) "VICTORY" else "DEFEAT"
-          val bannerColor = if (isVictory) Color(0xFF9EEB9A) else Color(0xFFF39696)
-
-          Column(
-            modifier = Modifier
-              .align(Alignment.TopCenter)
-              .padding(top = if (compact) 24.dp else 36.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp),
-          ) {
-            OutlinedBannerTitle(
-              text = bannerText,
-              fillColor = bannerColor,
+        when {
+          live.isActive -> {
+            LiveBattleOverlay(
+              live = live,
               compact = compact,
-            )
-
-            ExpoImageButton(
-              resId = R.drawable.img_btn_battle_continue,
-              contentDescription = "Continue",
-              aspectRatio = 386f / 153f,
-              height = if (compact) 46.dp else 54.dp,
-              testTag = "battle_continue_button",
-              onClick = { viewModel.continueAfterBattle() },
-            )
-
-            ExpoImageButton(
-              resId = R.drawable.img_btn_battle_log,
-              contentDescription = "Battle Log",
-              aspectRatio = 300f / 125f,
-              height = if (compact) 40.dp else 46.dp,
-              testTag = "battle_log_button",
-              onClick = {
-                viewModel.openPlaceholder(
-                  title = "Battle Log",
-                  category = "Placeholder",
-                  description = "Round-by-round item triggers and damage breakdown will appear here once combat is defined.",
-                )
-              },
+              modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = if (compact) 6.dp else 10.dp),
             )
           }
+          outcome == BattleOutcome.NONE -> {
+            ExpoImageButton(
+              resId = R.drawable.img_btn_battle_fight,
+              contentDescription = "Fight!",
+              aspectRatio = 467f / 184f,
+              height = if (compact) 54.dp else 66.dp,
+              testTag = "battle_fight_button",
+              enabled = shop.towerSlots.any { it != null },
+              onClick = { viewModel.runLiveCombat() },
+              modifier = Modifier.align(Alignment.Center),
+            )
+          }
+          else -> {
+            val isVictory = outcome == BattleOutcome.VICTORY
+            val bannerText = if (isVictory) "VICTORY" else "DEFEAT"
+            val bannerColor = if (isVictory) Color(0xFF9EEB9A) else Color(0xFFF39696)
 
+            Column(
+              modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = if (compact) 24.dp else 36.dp),
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp),
+            ) {
+              OutlinedBannerTitle(
+                text = bannerText,
+                fillColor = bannerColor,
+                compact = compact,
+              )
+
+              ExpoImageButton(
+                resId = R.drawable.img_btn_battle_continue,
+                contentDescription = "Continue",
+                aspectRatio = 386f / 153f,
+                height = if (compact) 46.dp else 54.dp,
+                testTag = "battle_continue_button",
+                onClick = { viewModel.continueAfterBattle() },
+              )
+
+              ExpoImageButton(
+                resId = R.drawable.img_btn_battle_log,
+                contentDescription = "Battle Log",
+                aspectRatio = 300f / 125f,
+                height = if (compact) 40.dp else 46.dp,
+                testTag = "battle_log_button",
+                onClick = {
+                  viewModel.openPlaceholder(
+                    title = "Battle Log",
+                    category = "Combat Breakdown",
+                    description = live.battleLog.takeLast(14).joinToString("\n").ifEmpty {
+                      "No combat events were recorded in this round."
+                    },
+                  )
+                },
+              )
+            }
+          }
+        }
+
+        if (live.isActive || outcome != BattleOutcome.NONE) {
           Column(
             modifier = Modifier
               .align(Alignment.BottomStart)
               .padding(bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
           ) {
-            StatusStackItem(iconRes = R.drawable.ic_expo_bolt, value = "0", alignedEnd = false, compact = compact)
-            StatusStackItem(iconRes = R.drawable.ic_expo_shield, value = "0", alignedEnd = false, compact = compact)
-            StatusStackItem(iconRes = R.drawable.ic_expo_fire, value = "0", alignedEnd = false, compact = compact)
-            StatusStackItem(iconRes = R.drawable.ic_expo_poison, value = "0", alignedEnd = false, compact = compact)
-            StatusStackItem(iconRes = R.drawable.ic_expo_droplet, value = "0", alignedEnd = false, compact = compact)
+            StatusStackItem(iconRes = R.drawable.ic_expo_bolt, value = "${live.playerAilments["shock"] ?: 0}", alignedEnd = false, compact = compact)
+            StatusStackItem(iconRes = R.drawable.ic_expo_shield, value = "${live.playerBlock.toInt()}", alignedEnd = false, compact = compact)
+            StatusStackItem(iconRes = R.drawable.ic_expo_fire, value = "${live.playerAilments["burn"] ?: 0}", alignedEnd = false, compact = compact)
+            StatusStackItem(iconRes = R.drawable.ic_expo_poison, value = "${live.playerAilments["poison"] ?: 0}", alignedEnd = false, compact = compact)
+            StatusStackItem(iconRes = R.drawable.ic_expo_droplet, value = "${live.playerAilments["bleed"] ?: 0}", alignedEnd = false, compact = compact)
           }
 
           Column(
@@ -369,10 +388,11 @@ fun BattleScreen(
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
           ) {
-            StatusStackItem(iconRes = R.drawable.ic_expo_bolt, value = "0", alignedEnd = true, compact = compact)
-            StatusStackItem(iconRes = R.drawable.ic_expo_fire, value = "0", alignedEnd = true, compact = compact)
-            StatusStackItem(iconRes = R.drawable.ic_expo_poison, value = "0", alignedEnd = true, compact = compact)
-            StatusStackItem(iconRes = R.drawable.ic_expo_droplet, value = "0", alignedEnd = true, compact = compact)
+            StatusStackItem(iconRes = R.drawable.ic_expo_bolt, value = "${live.enemyAilments["shock"] ?: 0}", alignedEnd = true, compact = compact)
+            StatusStackItem(iconRes = R.drawable.ic_expo_shield, value = "${live.enemyBlock.toInt()}", alignedEnd = true, compact = compact)
+            StatusStackItem(iconRes = R.drawable.ic_expo_fire, value = "${live.enemyAilments["burn"] ?: 0}", alignedEnd = true, compact = compact)
+            StatusStackItem(iconRes = R.drawable.ic_expo_poison, value = "${live.enemyAilments["poison"] ?: 0}", alignedEnd = true, compact = compact)
+            StatusStackItem(iconRes = R.drawable.ic_expo_droplet, value = "${live.enemyAilments["bleed"] ?: 0}", alignedEnd = true, compact = compact)
           }
         }
       }
@@ -380,11 +400,22 @@ fun BattleScreen(
       // RIGHT ENEMY TOWER: mirrored SharedTowerColumn (same exact size & baseline, PERK only, no DAY banner)
       val enemySlots = shop.enemyTowerSlots
       val enemyOwnedSlots = enemySlots.map { entity -> entity?.let { OwnedItem(it, it.cost) } }
+      val displayedEnemyHp = if (live.isActive || outcome != BattleOutcome.NONE) {
+        live.enemyHp.toInt().coerceAtLeast(0)
+      } else {
+        shop.enemyMaxTowerHp
+      }
+      val displayedEnemyMaxHp = if (live.isActive || outcome != BattleOutcome.NONE) {
+        live.enemyMaxHp.toInt().coerceAtLeast(1)
+      } else {
+        shop.enemyMaxTowerHp
+      }
       SharedTowerColumn(
         towerSlots = enemyOwnedSlots,
-        selectedTowerIndex = null,
-        towerHp = if (outcome == BattleOutcome.VICTORY) 0 else shop.enemyMaxTowerHp,
-        maxTowerHp = shop.enemyMaxTowerHp,
+        selectedTowerIndex = if (live.isActive) live.activeEnemySlot else null,
+        triggerPulseId = if (live.isActive) live.enemyPulseId else 0,
+        towerHp = displayedEnemyHp,
+        maxTowerHp = displayedEnemyMaxHp,
         towerLevel = shop.level,
         day = shop.day,
         compact = compact,
@@ -392,7 +423,16 @@ fun BattleScreen(
         isBossTheme = isYagooBoss,
         showDayBanner = false,
         headerTitleOverride = if (isYagooBoss) "YAGOO BOSS" else "ENEMY LV. ${shop.level}",
-        hpTextOverride = if (isYagooBoss) "DMG: ${uiState.playerDamageDealtToBoss}" else if (outcome == BattleOutcome.VICTORY) "HP: 0 / ${shop.enemyMaxTowerHp}" else null,
+        hpTextOverride = if (isYagooBoss) {
+          val liveBossDmg = if (live.isActive) {
+            (live.enemyMaxHp - live.enemyHp).toInt().coerceAtLeast(0)
+          } else {
+            uiState.playerDamageDealtToBoss
+          }
+          "DMG: $liveBossDmg"
+        } else {
+          null
+        },
         gridTestTag = "battle_enemy_tower_3x3",
         perkTestTag = "enemy_tower_perk_badge",
         slotTestTagPrefix = "enemy_tower_slot",
@@ -503,211 +543,108 @@ private fun ExpoImageButton(
 private fun LiveBattleOverlay(
   live: LiveBattleState,
   compact: Boolean,
+  modifier: Modifier = Modifier,
 ) {
-  Box(
-    modifier = Modifier.fillMaxSize(),
-    contentAlignment = Alignment.TopCenter,
+  Column(
+    modifier = modifier.fillMaxWidth(),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
   ) {
-    Column(
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      // Battle Timer
-      Box(
-        modifier = Modifier
-          .shadow(3.dp, RoundedCornerShape(50))
-          .clip(RoundedCornerShape(50))
-          .background(
-            Brush.verticalGradient(
-              listOf(
-                if (live.isOvertime) Color(0xFFF39696) else Color(0xFF8FC4EE),
-                if (live.isOvertime) Color(0xFFF39696) else Color(0xFF6FA8DC),
-              ),
+    // Battle Timer
+    Box(
+      modifier = Modifier
+        .shadow(3.dp, RoundedCornerShape(50))
+        .clip(RoundedCornerShape(50))
+        .background(
+          Brush.verticalGradient(
+            listOf(
+              if (live.isOvertime) Color(0xFFF39696) else Color(0xFF8FC4EE),
+              if (live.isOvertime) Color(0xFFE05353) else Color(0xFF4C8CD6),
             ),
-          )
-          .border(1.5.dp, if (live.isOvertime) Color(0xFFDC2626) else Color(0xFF1E4D8B), RoundedCornerShape(50))
-          .padding(horizontal = 12.dp, vertical = 6.dp),
-      ) {
-        Text(
-          text = if (live.isOvertime) "OVERTIME +${60 - live.timerSeconds}" else "TIME ${live.timerSeconds}s",
-          style = MaterialTheme.typography.titleMedium.copy(
-            fontFamily = CinzelFontFamily,
-            color = Color.White,
-            fontWeight = FontWeight.ExtraBold,
-            shadow = Shadow(Color.Black, Offset(0f, 1f), 2f),
           ),
         )
-      }
+        .border(
+          1.5.dp,
+          if (live.isOvertime) Color(0xFFDC2626) else Color(0xFF1E4D8B),
+          RoundedCornerShape(50),
+        )
+        .padding(horizontal = 14.dp, vertical = 5.dp),
+    ) {
+      Text(
+        text = if (live.isOvertime) "OVERTIME +${60 - live.timerSeconds}s" else "TIME ${live.timerSeconds}s",
+        style = MaterialTheme.typography.titleMedium.copy(
+          fontFamily = CinzelFontFamily,
+          color = Color.White,
+          fontSize = if (compact) 13.sp else 15.sp,
+          fontWeight = FontWeight.ExtraBold,
+          shadow = Shadow(Color.Black, Offset(0f, 1f), 2f),
+        ),
+      )
+    }
 
-      // Tower HP Comparison
-      Row(
+    // Active action callout pill
+    if (live.lastActionLabel.isNotBlank()) {
+      val actorIsPlayer = live.activePlayerSlot != null
+      val actorIsEnemy = live.activeEnemySlot != null
+      val borderColor = when {
+        actorIsPlayer -> HoloCyanBright
+        actorIsEnemy -> Color(0xFFFBBF24)
+        else -> Color(0xFF64748B)
+      }
+      Box(
         modifier = Modifier
+          .fillMaxWidth()
+          .shadow(3.dp, RoundedCornerShape(10.dp))
+          .clip(RoundedCornerShape(10.dp))
+          .background(Color(0xC90F172A))
+          .border(1.2.dp, borderColor, RoundedCornerShape(10.dp))
+          .padding(horizontal = 10.dp, vertical = if (compact) 4.dp else 6.dp),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(
+          text = live.lastActionLabel,
+          style = MaterialTheme.typography.labelMedium.copy(
+            color = Color.White,
+            fontSize = if (compact) 10.sp else 11.sp,
+            fontWeight = FontWeight.Bold,
+          ),
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+    }
+
+    // Compact rolling Battle Log (kept above bottom status stacks)
+    if (live.battleLog.isNotEmpty()) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
           .shadow(4.dp, RoundedCornerShape(12.dp))
           .clip(RoundedCornerShape(12.dp))
-          .background(Color(0x8A1E293B)),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
+          .background(Color(0xB8050A17))
+          .padding(horizontal = 10.dp, vertical = if (compact) 6.dp else 8.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
       ) {
-        Column(
-          horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+        Text(
+          text = "BATTLE LOG",
+          style = MaterialTheme.typography.labelSmall.copy(
+            color = HoloCyanBright,
+            fontWeight = FontWeight.ExtraBold,
+          ),
+        )
+        live.battleLog.takeLast(if (compact) 3 else 4).forEach { entry ->
           Text(
-            text = "YOUR TOWER",
-            style = MaterialTheme.typography.labelSmall.copy(
-              color = HoloCyanBright,
-              fontWeight = FontWeight.ExtraBold,
-            ),
-          )
-          Text(
-            text = "${live.playerHp.toInt()} / ${live.playerMaxHp.toInt()}",
-            style = MaterialTheme.typography.titleMedium.copy(
-              fontFamily = CinzelFontFamily,
+            text = entry,
+            style = MaterialTheme.typography.bodySmall.copy(
               color = Color.White,
-              fontWeight = FontWeight.ExtraBold,
+              fontSize = if (compact) 9.sp else 10.sp,
             ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
           )
-        }
-
-        Box(
-          modifier = Modifier
-            .width(1.dp)
-            .height(40.dp)
-            .background(Color(0xFF475569)),
-        )
-
-        Column(
-          horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-          Text(
-            text = "ENEMY TOWER",
-            style = MaterialTheme.typography.labelSmall.copy(
-              color = Color(0xFFFBBF24),
-              fontWeight = FontWeight.ExtraBold,
-            ),
-          )
-          Text(
-            text = "${live.enemyHp.toInt()} / ${live.enemyMaxHp.toInt()}",
-            style = MaterialTheme.typography.titleMedium.copy(
-              fontFamily = CinzelFontFamily,
-              color = Color.White,
-              fontWeight = FontWeight.ExtraBold,
-            ),
-          )
-        }
-      }
-
-      // Ailment Stacks
-      Row(
-        modifier = Modifier
-          .shadow(3.dp, RoundedCornerShape(50))
-          .clip(RoundedCornerShape(50))
-          .background(Color(0x8A1E293B)),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        AilmentStack(
-          iconRes = R.drawable.ic_expo_poison,
-          label = "PSN",
-          value = live.playerAilments["poison"] ?: 0,
-          color = Color(0xFF4ADE80),
-          compact = compact,
-        )
-        AilmentStack(
-          iconRes = R.drawable.ic_expo_fire,
-          label = "BRN",
-          value = live.playerAilments["burn"] ?: 0,
-          color = Color(0xFFFB923C),
-          compact = compact,
-        )
-        AilmentStack(
-          iconRes = R.drawable.ic_expo_bolt,
-          label = "SHK",
-          value = live.playerAilments["shock"] ?: 0,
-          color = Color(0xFFFACC15),
-          compact = compact,
-        )
-        Box(
-          modifier = Modifier
-            .width(1.dp)
-            .height(24.dp)
-            .background(Color(0xFF475569)),
-        )
-        AilmentStack(
-          iconRes = R.drawable.ic_expo_poison,
-          label = "PSN",
-          value = live.enemyAilments["poison"] ?: 0,
-          color = Color(0xFF4ADE80),
-          compact = compact,
-        )
-        AilmentStack(
-          iconRes = R.drawable.ic_expo_fire,
-          label = "BRN",
-          value = live.enemyAilments["burn"] ?: 0,
-          color = Color(0xFFFB923C),
-          compact = compact,
-        )
-      }
-
-      // Battle Log (last 5 entries)
-      if (live.battleLog.isNotEmpty()) {
-        Column(
-          modifier = Modifier
-            .shadow(4.dp, RoundedCornerShape(12.dp))
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xB8050A17))
-            .padding(10.dp),
-          verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-          Text(
-            text = "BATTLE LOG",
-            style = MaterialTheme.typography.labelSmall.copy(
-              color = HoloCyanBright,
-              fontWeight = FontWeight.ExtraBold,
-            ),
-          )
-          live.battleLog.takeLast(5).forEach { entry ->
-            Text(
-              text = entry,
-              style = MaterialTheme.typography.bodySmall.copy(
-                color = Color.White,
-                fontSize = if (compact) 9.sp else 10.sp,
-              ),
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
         }
       }
     }
-  }
-}
-
-@Composable
-private fun AilmentStack(
-  @androidx.annotation.DrawableRes iconRes: Int,
-  label: String,
-  value: Int,
-  color: Color,
-  compact: Boolean,
-) {
-  Row(
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(2.dp),
-  ) {
-    Image(
-      painter = painterResource(id = iconRes),
-      contentDescription = null,
-      contentScale = ContentScale.Fit,
-      modifier = Modifier.size(if (compact) 14.dp else 16.dp),
-    )
-    Text(
-      text = "$label $value",
-      style = MaterialTheme.typography.labelSmall.copy(
-        color = color,
-        fontWeight = FontWeight.ExtraBold,
-        fontSize = if (compact) 9.sp else 10.sp,
-      ),
-    )
   }
 }
 

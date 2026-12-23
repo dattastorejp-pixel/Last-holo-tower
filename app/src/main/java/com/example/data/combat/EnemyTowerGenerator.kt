@@ -7,6 +7,18 @@ import kotlin.random.Random
 
 object EnemyTowerGenerator {
 
+    fun generateEntities(
+        day: Int,
+        pool: List<GameItemEntity>,
+    ): List<GameItemEntity?> {
+        val eligible = pool.filter { it.itemType.lowercase() != "consumable" }
+        if (eligible.isEmpty()) return List(9) { null }
+        val slotCount = (2 + day).coerceIn(2, 9)
+        return List(9) { slot ->
+            if (slot < slotCount) eligible.random() else null
+        }
+    }
+
     fun generate(
         day: Int,
         level: Int,
@@ -17,8 +29,9 @@ object EnemyTowerGenerator {
         val eligible = pool.filter { it.itemType.lowercase() != "consumable" }
         if (eligible.isEmpty()) return emptyList()
 
+        val slotCount = (2 + day).coerceIn(2, 9)
         val items = mutableListOf<CombatItem>()
-        for (slot in 0 until 9) {
+        for (slot in 0 until slotCount) {
             val item = eligible.random()
             items.add(toCombatItem(item, day, level, modifiers))
         }

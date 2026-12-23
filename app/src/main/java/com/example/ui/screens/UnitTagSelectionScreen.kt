@@ -166,6 +166,7 @@ fun UnitTagSelectionScreen(
             .weight(1f)
             .fillMaxWidth()
             .verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(if (compactHeight) 6.dp else 8.dp),
         ) {
           UnitTagCatalog.allTags.chunked(4).forEach { row ->
             Row(
@@ -195,7 +196,8 @@ fun UnitTagSelectionScreen(
                       width = if (isSelected) 2.dp else 1.dp,
                       color = if (isSelected) Color(0xFF36D399) else Color(0xFF475569),
                       shape = RoundedCornerShape(10.dp),
-                    ),
+                    )
+                    .padding(horizontal = 4.dp),
                   contentAlignment = Alignment.Center,
                 ) {
                   Column(
@@ -209,7 +211,7 @@ fun UnitTagSelectionScreen(
                         fontWeight = FontWeight.Bold,
                       ),
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(1.dp))
                     Text(
                       text = tag.displayName,
                       style = MaterialTheme.typography.titleMedium.copy(
@@ -220,16 +222,22 @@ fun UnitTagSelectionScreen(
                       maxLines = 1,
                       overflow = TextOverflow.Ellipsis,
                     )
-                    if (isSelected) {
-                      Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = "Selected",
-                        tint = Color(0xFF36D399),
-                        modifier = Modifier.size(16.dp),
-                      )
-                    }
+                  }
+                  if (isSelected) {
+                    Icon(
+                      imageVector = Icons.Default.Check,
+                      contentDescription = "Selected",
+                      tint = Color(0xFF36D399),
+                      modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(3.dp)
+                        .size(12.dp),
+                    )
                   }
                 }
+              }
+              repeat(4 - row.size) {
+                Spacer(modifier = Modifier.weight(1f))
               }
             }
           }

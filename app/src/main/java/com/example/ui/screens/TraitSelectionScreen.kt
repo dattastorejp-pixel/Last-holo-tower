@@ -48,14 +48,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.R
+import com.example.data.TraitCatalog
 import com.example.ui.MainMenuUiState
 import com.example.ui.MainMenuViewModel
 import com.example.ui.theme.HoloMidnight
-import kotlin.random.Random
 
 @Composable
 fun TraitSelectionScreen(
@@ -63,11 +64,12 @@ fun TraitSelectionScreen(
   viewModel: MainMenuViewModel,
 ) {
   BackHandler {
-    viewModel.closeModeLobby()
+    viewModel.openUnitTagSelection()
   }
 
   val selectedTraits = uiState.selectedPerkPlaceholders
   val canSpin = selectedTraits.size == 15
+  val displayTraits = TraitCatalog.ALL_TRAITS.take(20)
 
   Box(
     modifier = Modifier
@@ -117,7 +119,7 @@ fun TraitSelectionScreen(
             modifier = Modifier
               .minimumInteractiveComponentSize()
               .clip(RoundedCornerShape(12.dp))
-              .clickable { viewModel.closeModeLobby() }
+              .clickable { viewModel.openUnitTagSelection() }
               .testTag("trait_back_button"),
             contentAlignment = Alignment.Center,
           ) {
@@ -166,13 +168,15 @@ fun TraitSelectionScreen(
             .weight(1f)
             .fillMaxWidth()
             .verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(if (compactHeight) 6.dp else 8.dp),
         ) {
-          (0 until 20).chunked(5).forEach { row ->
+          displayTraits.indices.toList().chunked(5).forEach { row ->
             Row(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
               row.forEach { idx ->
+                val trait = displayTraits[idx]
                 val isSelected = idx in selectedTraits
                 Box(
                   modifier = Modifier
@@ -195,37 +199,44 @@ fun TraitSelectionScreen(
                       width = if (isSelected) 2.dp else 1.dp,
                       color = if (isSelected) Color(0xFF36D399) else Color(0xFF475569),
                       shape = RoundedCornerShape(10.dp),
-                    ),
+                    )
+                    .padding(horizontal = 4.dp),
                   contentAlignment = Alignment.Center,
                 ) {
                   Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                   ) {
                     Text(
-                      text = "Trait ${idx + 1}",
+                      text = trait.category.name,
                       style = MaterialTheme.typography.labelSmall.copy(
                         color = if (isSelected) Color(0xFF93C5FD) else Color(0xFF94A3B8),
+                        fontSize = 8.sp,
                         fontWeight = FontWeight.Bold,
-                      ),
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                      text = "Placeholder",
-                      style = MaterialTheme.typography.titleMedium.copy(
-                        color = if (isSelected) Color.White else Color(0xFFE2E8F0),
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 11.sp,
                       ),
                       maxLines = 1,
                     )
-                    if (isSelected) {
-                      Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = "Selected",
-                        tint = Color(0xFF36D399),
-                        modifier = Modifier.size(16.dp),
-                      )
-                    }
+                    Spacer(modifier = Modifier.height(1.dp))
+                    Text(
+                      text = trait.name,
+                      style = MaterialTheme.typography.titleMedium.copy(
+                        color = if (isSelected) Color.White else Color(0xFFE2E8F0),
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 10.sp,
+                      ),
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  }
+                  if (isSelected) {
+                    Icon(
+                      imageVector = Icons.Default.Check,
+                      contentDescription = "Selected",
+                      tint = Color(0xFF36D399),
+                      modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(3.dp)
+                        .size(12.dp),
+                    )
                   }
                 }
               }
