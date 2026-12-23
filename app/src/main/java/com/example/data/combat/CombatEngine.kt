@@ -13,7 +13,6 @@ class CombatEngine {
     companion object {
         private const val BATTLE_SECONDS = 60.0
         private const val STEP_SECONDS = 0.01
-        private const val MAX_CHAIN_BUDGET = 10_000
     }
 
     private var elapsed = 0.0
@@ -75,18 +74,11 @@ class CombatEngine {
 
     fun step(deltaSeconds: Double) {
         if (finished || deltaSeconds <= 0.0) return
-        val maxRemaining = (1000.0 - elapsed).coerceAtLeast(0.0)
-        val delta = min(deltaSeconds, maxRemaining)
-        if (delta > 0.0) {
-            advance(delta)
-        }
-        if (elapsed >= 1000.0 - 0.0001 && !finished) {
-            finishIfNotFinished()
-        }
+        advance(deltaSeconds)
     }
 
     fun finalizeBattle(): BattleResult {
-        finishIfNotFinished()
+        check(finished) { "Battle cannot be finalized before a tower is defeated." }
         val events = log.toList()
         val finalSnapshots = listOf(
             getTowerSnapshot(0),
@@ -143,11 +135,8 @@ class CombatEngine {
             mods = mods,
             isBoss = isBoss,
         )
-        var remaining = 1000.0
-        while (remaining > 0.0 && !finished) {
-            val stepSize = min(STEP_SECONDS, remaining)
-            remaining -= stepSize
-            advance(stepSize)
+        while (!finished) {
+            advance(STEP_SECONDS)
         }
         return finalizeBattle()
     }
@@ -165,7 +154,6 @@ class CombatEngine {
         winner = ""
         finishReason = ""
         towers.clear()
-        chainResolutionsThisEvent = 0
         chainQueue.clear()
         resolvingChain = false
         log.clear()
@@ -332,7 +320,6 @@ class CombatEngine {
         val enemySide = 1 - side
         val isPlayer = side == 0
         val abilityType = item.ability.effectType
-        chainResolutionsThisEvent = 0
         item.triggerCount++
 
         val critChance = (item.stat("crit") + if (isPlayer) modifiers.critChanceFlat else 0.0).coerceIn(0.0, 100.0)
@@ -718,6 +705,8 @@ class CombatEngine {
             val combined = burnStacks + bleedStacks
             if (combined > 0) {
                 dealDamage(side, combined.toDouble(), bypassBlock = false, allowReflect = false)
+                checkBattleEnd()
+                if (finished) return
             }
             towers[side].ailments[Ailment.BURN] = max(0, burnStacks - 1)
             if (bleedStacks > 0) {
@@ -760,6 +749,8 @@ class CombatEngine {
             val poisonStacks = towers[side].ailments[Ailment.POISON] ?: 0
             if (poisonStacks > 0) {
                 dealDamage(side, poisonStacks.toDouble(), bypassBlock = true, allowReflect = false)
+                checkBattleEnd()
+                if (finished) return
                 towers[side].ailments[Ailment.POISON] = poisonStacks - 1
             }
         }
@@ -872,16 +863,6 @@ class CombatEngine {
         checkBattleEnd()
     }
 
-    private fun finishIfNotFinished() {
-        if (!finished) {
-            if (towers[0].hp >= towers[1].hp) {
-                finish("PLAYER", "Time limit — player HP higher or equal.")
-            } else {
-                finish("ENEMY", "Time limit — enemy HP higher.")
-            }
-        }
-    }
-
     private fun normalizeTrigger(trigger: String): String {
         var t = trigger.lowercase().trim().replace(" ", "_")
         return if (t.startsWith("on_")) t.substring(3) else t
@@ -943,14 +924,10 @@ class CombatEngine {
             if (targetSlot in 0 until 9 && targetSlot != sourceSlot) targets.add(targetSlot)
         }
         targets.sort()
-        for (ts in targets) chainQueue.add(ChainBranch(side, sourceSlot, ts))
+        for (ts in targets.asReversed()) chainQueue.add(0, ChainBranch(side, sourceSlot, ts))
         if (resolvingChain) return
         resolvingChain = true
         while (chainQueue.isNotEmpty() && !finished) {
-            if (chainResolutionsThisEvent >= MAX_CHAIN_BUDGET) {
-                chainQueue.clear()
-                break
-            }
             val branch = chainQueue.removeAt(0)
             resolveChainBranch(branch.side, branch.sourceSlot, branch.targetSlot)
         }
@@ -960,7 +937,6 @@ class CombatEngine {
 
     private fun resolveChainBranch(side: Int, sourceSlot: Int, targetSlot: Int) {
         if (finished || targetSlot == sourceSlot) return
-        chainResolutionsThisEvent++
         val target = towers[side].items[targetSlot] ?: return
         if (!target.active) return
         if (target.charges == 0) return
