@@ -291,6 +291,7 @@ fun BattleScreen(
             aspectRatio = 467f / 184f,
             height = if (compact) 54.dp else 66.dp,
             testTag = "battle_fight_button",
+            enabled = shop.towerSlots.any { it != null } && outcome == BattleOutcome.NONE,
             onClick = { viewModel.runCombatFromShop() },
             modifier = Modifier.align(Alignment.Center),
           )
@@ -465,6 +466,7 @@ private fun ExpoImageButton(
   height: androidx.compose.ui.unit.Dp,
   testTag: String,
   onClick: () -> Unit,
+  enabled: Boolean = true,
   modifier: Modifier = Modifier,
 ) {
   Box(
@@ -472,7 +474,7 @@ private fun ExpoImageButton(
       .minimumInteractiveComponentSize()
       .height(height)
       .aspectRatio(aspectRatio)
-      .clickable(onClick = onClick)
+      .clickable(enabled = enabled, onClick = onClick)
       .testTag(testTag),
     contentAlignment = Alignment.Center,
   ) {

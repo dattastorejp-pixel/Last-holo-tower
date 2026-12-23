@@ -1007,6 +1007,37 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
     val state = _uiState.value
     val shop = state.shopState
 
+    // Validation: prevent battle if already in progress
+    if (state.showBattleScreen && state.battleOutcome != BattleOutcome.NONE) {
+      _uiState.update {
+        it.copy(
+          shopState = shop.copy(statusBanner = "Battle already in progress.")
+        )
+      }
+      return
+    }
+
+    // Validation: tower must have at least one item
+    val playerItems = shop.towerSlots.filterNotNull()
+    if (playerItems.isEmpty()) {
+      _uiState.update {
+        it.copy(
+          shopState = shop.copy(statusBanner = "Place at least one item in your tower before fighting.")
+        )
+      }
+      return
+    }
+
+    // Validation: day and level must be positive
+    if (shop.day < 1 || shop.level < 1) {
+      _uiState.update {
+        it.copy(
+          shopState = shop.copy(statusBanner = "Invalid run state. Return to lobby.")
+        )
+      }
+      return
+    }
+
     val delta = BattleRunner.runBattle(
       towerSlots = shop.towerSlots,
       day = shop.day,
