@@ -1048,7 +1048,6 @@ class CombatEngine {
         val ability = target.ability
         val trig = normalizeTrigger(ability.trigger)
         if (trig == "battle_start" || trig == "battle_end") return
-        if (!conditionsPass(ability, towers[side], targetSlot)) return
         val mutableTarget = target.copy(triggerCount = target.triggerCount + 1)
         towers[side].items[targetSlot] = mutableTarget
         if (!conditionsPass(ability, towers[side], targetSlot)) {
