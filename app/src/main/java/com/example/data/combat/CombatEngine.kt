@@ -472,6 +472,18 @@ class CombatEngine {
                 val perMatch = item.ability.extra["shield_per_matching_item"]?.toString()?.toIntOrNull() ?: 2
                 towers[ownSide].block += matching * perMatch
             }
+            "heal_if_adjacent_type" -> {
+                val requiredType = item.ability.extra["required_item_type"]?.toString() ?: "Mascot"
+                val hasAdjacent = listOf(slot - 3, slot - 1, slot + 1, slot + 3)
+                    .any { neighbor -> isValidAdjacent(slot, neighbor) && slotHasType(ownSide, neighbor, requiredType) }
+                if (hasAdjacent) {
+                    heal(ownSide, item.ability.extra["heal"]?.toString()?.toDoubleOrNull() ?: 2.0)
+                }
+            }
+            "self_lifesteal_ramp" -> {
+                val bonus = item.ability.extra["lifesteal_bonus_each_trigger"]?.toString()?.toDoubleOrNull() ?: 5.0
+                addBonus(item, "lifesteal", bonus, item.ability.duration)
+            }
             "heal_per_enemy_poison" -> {
                 val poisonCount = towers[enemySide].ailments[Ailment.POISON] ?: 0
                 val healPerStack = item.ability.extra["heal_per_stack"]?.toString()?.toDoubleOrNull() ?: 2.0
