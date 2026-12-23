@@ -84,7 +84,7 @@ object CombatAbilityData {
             text.contains("shield") && text.contains("mascot") && text.contains("adjacent") -> "adjacent_type_count_shield"
             text.contains("shock") -> "self_and_enemy_shock_ramp"
             text.contains("crit") && text.contains("damage") -> "self_damage_on_crit"
-            text.contains("burn") && (text.contains("non-crit") || text.contains("noncrit")) -> "chance_self_burn_on_non_crit"
+            text.contains("burn") && (text.contains("non-crit") || text.contains("noncrit") || text.contains("not crit")) -> "chance_self_burn_on_non_crit"
             (text.contains("above") || text.contains("top")) && text.contains("crit") -> "buff_item_above_crit_chance"
             text.contains("mascot") && text.contains("heal") && text.contains("adjacent") -> "heal_if_adjacent_type"
             text.contains("mascot") && text.contains("heal") -> "gain_stat_if_position_type"
