@@ -329,8 +329,11 @@ class CombatEngine {
             .sumOf { it.stat("crit_resistance") }.coerceIn(0.0, 100.0)
         val rawCritMult = critMultiplierFromBonus(item.stat("crit_multiplier_bonus")) *
             (if (isPlayer) modifiers.critDamageMult else 1.0)
-        val critBonus = max(0.0, rawCritMult - 2.0)
-        val critMult = if (rawCritMult > 2.0) 2.0 + critBonus * (1.0 - critResistance / 100.0) else rawCritMult
+        // Resistance reduces the bonus above a normal 1x hit; the crit floor remains 1.1x.
+        val critBonus = max(0.0, rawCritMult - 1.0)
+        val critMult = if (rawCritMult > 1.0) {
+            max(1.1, 1.0 + critBonus * (1.0 - critResistance / 100.0))
+        } else rawCritMult
         var baseDamage = max(0.0, item.stat("damage"))
 
         if (isPlayer) {
