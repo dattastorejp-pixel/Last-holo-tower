@@ -1118,8 +1118,11 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
   ): List<GameItemEntity?> {
     if (pool.isEmpty()) return List(count) { null }
     val consumablePool = pool.filter { it.itemType.equals("Consumable", ignoreCase = true) }
-    val legendaryPool = pool.filter { it.rarityTierName == ItemRarityTier.THREE_CRIMSON.name }
-      .ifEmpty { pool.filter { it.rarityTierName == ItemRarityTier.TWO_PURPLE.name } }
+    val legendaryPool = pool.filter {
+      it.rarityTierName in setOf(ItemRarityTier.LEGENDARY.name, ItemRarityTier.THREE_CRIMSON.name)
+    }.ifEmpty {
+      pool.filter { it.rarityTierName in setOf(ItemRarityTier.EPIC.name, ItemRarityTier.TWO_PURPLE.name) }
+    }
     val legendaryChance = (0.01 + modifiers.legendaryRateFlat).coerceIn(0.01, 0.50)
 
     return List(count) {
