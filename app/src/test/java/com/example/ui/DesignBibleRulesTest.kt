@@ -187,16 +187,18 @@ class DesignBibleRulesTest {
       item.name.takeIf { tags.size > 1 }
     }
     assertTrue("Items must never be duplicated across Unit Tag pools: $duplicateAssignments", duplicateAssignments.isEmpty())
+    assertEquals(allItems.size, allItems.map { it.id }.toSet().size)
   }
 
   @Test
   fun `catalogue IDs remain stable when CSV rows are inserted or reordered`() {
-    val header = "Name,Damage,Cooldown,Charge,Crit,Multicast,Poison,Burn,Bleed,Shock,Shield,Heal,Lifesteal,Tags,Item Type,Cost,Ability,Ability Trigger,Ability Data JSON,Rarity"
-    fun row(name: String) = (listOf(name) + List(12) { "" } + listOf("JP GEN0", "Weapon", "10", "")).joinToString(",")
+    val header = "Name,Damage,Cooldown,Charge,Crit,Multicast,Poison,Burn,Bleed,Shock,Shield,Heal,Lifesteal,Tags,Item Type,Cost,Ability,Ability Trigger,Ability Data JSON,Rarity,Crit Resistance,Catalog ID"
+    fun row(name: String, id: Int) = (listOf(name) + List(12) { "" } + listOf("JP GEN0", "Weapon", "10", "", "", "", "", "", id.toString())).joinToString(",")
 
-    val original = ItemRepository.parseCsvText("$header\n${row("Stable Alpha")}")
-    val reordered = ItemRepository.parseCsvText("$header\n${row("New Row")}\n${row("Stable Alpha")}")
+    val original = ItemRepository.parseCsvText("$header\n${row("Stable Alpha", 123456)}")
+    val reordered = ItemRepository.parseCsvText("$header\n${row("New Row", 123457)}\n${row("Stable Alpha", 123456)}")
 
+    assertEquals(123456, original.single().id)
     assertEquals(original.single().id, reordered.last().id)
     assertEquals(reordered.size, reordered.map { it.id }.toSet().size)
   }
