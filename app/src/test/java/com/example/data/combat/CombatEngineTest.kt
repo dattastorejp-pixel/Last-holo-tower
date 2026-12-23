@@ -686,4 +686,49 @@ class CombatEngineTest {
     assertEquals(-150, shrinkResult.playerMaxHpDelta)
     assertEquals(650, shrinkResult.newMaxTowerHp)
   }
+
+  @Test
+  fun `lethal burn tick stops before the opposing tower tick`() {
+    val engine = CombatEngine()
+    val player = item("player_burn", cooldown = 1.0, burn = 1)
+    val enemy = item("enemy_burn", cooldown = 1.0, burn = 1)
+
+    engine.beginBattle(listOf(player), listOf(enemy), playerMaxHp = 1.0, enemyMaxHp = 1.0)
+    engine.step(2.05)
+    val result = engine.finalizeBattle()
+
+    assertEquals("ENEMY", result.winner)
+    assertEquals(1.0, result.finalEnemySnapshot!!.hp, 0.001)
+  }
+
+  @Test
+  fun `lethal poison tick stops before the opposing tower tick`() {
+    val engine = CombatEngine()
+    val player = item("player_poison", cooldown = 1.0, abilityEffect = "none").copy(
+      baseStats = CombatStats(cooldown = 1.0, poison = 1)
+    )
+    val enemy = item("enemy_poison", cooldown = 1.0, abilityEffect = "none").copy(
+      baseStats = CombatStats(cooldown = 1.0, poison = 1)
+    )
+
+    engine.beginBattle(listOf(player), listOf(enemy), playerMaxHp = 1.0, enemyMaxHp = 1.0)
+    engine.step(2.05)
+    val result = engine.finalizeBattle()
+
+    assertEquals("ENEMY", result.winner)
+    assertEquals(1.0, result.finalEnemySnapshot!!.hp, 0.001)
+  }
+
+  @Test
+  fun `equal passive towers resolve through overtime instead of a simulation timeout`() {
+    val engine = CombatEngine()
+    val player = item("player_passive", damage = 0.0, cooldown = 999.0)
+    val enemy = item("enemy_passive", damage = 0.0, cooldown = 999.0)
+
+    val result = engine.startBattle(listOf(player), listOf(enemy), playerMaxHp = 100.0)
+
+    assertTrue("Battle should continue into overtime", result.durationSeconds > 60.0)
+    assertTrue("Overtime should determine the result", result.reason.contains("Overtime") || result.reason.contains("Both towers"))
+  }
+
 }
