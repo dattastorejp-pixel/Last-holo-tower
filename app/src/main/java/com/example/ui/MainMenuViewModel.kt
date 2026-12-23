@@ -77,6 +77,7 @@ data class ShopUiState(
   val maxTowerHp: Int = 1695,
   val luckPercent: Int = 1,
   val rerollCost: Int = 3,
+  val rerollsThisShop: Int = 0,
   val xpCost: Int = 4,
   val isFrozen: Boolean = false,
   val isEndlessMode: Boolean = false,
@@ -208,6 +209,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
           day = 1,
           gold = 65,
           income = 55,
+          rerollsThisShop = 0,
           towerSlots = starterTower,
           shopOffers = offers,
           luckyCalloutItem = offers.filterNotNull().maxByOrNull { o -> o.cost }?.name ?: "Hololive Relic",
@@ -657,23 +659,30 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
+  private fun currentRerollCost(rerolls: Int): Int {
+    // Holo-Siege: first 15 rerolls cost 3G each, then +2G each additional
+    return if (rerolls < 15) 3 else 3 + (2 * (rerolls - 14))
+  }
+
   fun rerollShop() {
     _uiState.update { state ->
       val shop = state.shopState
-      if (shop.gold < shop.rerollCost) {
+      val cost = currentRerollCost(shop.rerollsThisShop)
+      if (shop.gold < cost) {
         return@update state.copy(
-          shopState = shop.copy(statusBanner = "Need ${shop.rerollCost} Gold to reroll."),
+          shopState = shop.copy(statusBanner = "Need $cost Gold to reroll."),
         )
       }
       val pool = filteredItemPool(state.items, state.selectedPackIds)
       val offers = rollOffers(pool, count = 7)
       state.copy(
         shopState = shop.copy(
-          gold = shop.gold - shop.rerollCost,
+          gold = shop.gold - cost,
+          rerollsThisShop = shop.rerollsThisShop + 1,
           isFrozen = false,
           shopOffers = offers,
           luckyCalloutItem = offers.filterNotNull().maxByOrNull { it.cost }?.name ?: "Hololive Relic",
-          statusBanner = "Shop refreshed!",
+          statusBanner = "Shop refreshed! Next reroll: ${currentRerollCost(shop.rerollsThisShop + 1)}G.",
         ),
       )
     }
@@ -728,6 +737,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
       state.copy(
         shopState = shop.copy(
           day = nextDay,
+          rerollsThisShop = 0,
           gold = shop.gold + shop.income,
           isFrozen = false,
           shopOffers = nextOffers,
