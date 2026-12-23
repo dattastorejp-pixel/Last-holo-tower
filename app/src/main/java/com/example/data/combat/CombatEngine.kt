@@ -181,11 +181,13 @@ class CombatEngine {
         )
         for (i in 0 until min(9, items.size)) {
             val item = items[i] ?: continue
-            val isActive = item.baseStats.charge != 0
+            val permanentChargeBonus = item.permanentBonusStats["charge"]?.toInt() ?: 0
+            val initialCharges = if (item.baseStats.charge < 0) -1 else (item.baseStats.charge + permanentChargeBonus).coerceAtLeast(0)
+            val isActive = initialCharges != 0
             tower.items[i] = item.copy(
                 nextActivationAt = if (isActive) effectiveCooldown(side, item) else Double.POSITIVE_INFINITY,
-                charges = item.baseStats.charge,
-                maxCharges = item.baseStats.charge,
+                charges = initialCharges,
+                maxCharges = initialCharges,
                 active = isActive,
                 pendingMulticast = 0,
                 shockDelayTotal = 0.0,
@@ -563,6 +565,28 @@ class CombatEngine {
                 }
             }
             "chance_self_burn_on_non_crit" -> {}
+            "change_charge" -> {
+                val amount = item.ability.extra["amount"]?.toString()?.toIntOrNull() ?: 0
+                if (amount <= 0) return
+                val position = item.ability.extra["position"]?.toString() ?: item.ability.target
+                val targets = resolvePositions(position, slot).sorted()
+                for (targetSlot in targets) {
+                    val target = towers[ownSide].items[targetSlot] ?: continue
+                    // Unlimited-charge items do not need a charge increase.
+                    if (target.maxCharges < 0) continue
+                    val wasEmpty = target.charges == 0
+                    addBonus(target, "charge", amount.toDouble(), item.ability.duration)
+                    target.maxCharges += amount
+                    target.charges += amount
+                    target.active = true
+                    if (wasEmpty) {
+                        target.nextActivationAt = elapsed + effectiveCooldown(ownSide, target)
+                        target.pendingMulticast = 0
+                        target.shockDelayTotal = 0.0
+                    }
+                    towers[ownSide].items[targetSlot] = target
+                }
+            }
             "restore_right_charge" -> {
                 val rightSlot = slot + 1
                 if (slot % 3 < 2 && rightSlot < 9 && rightSlot != slot) {
