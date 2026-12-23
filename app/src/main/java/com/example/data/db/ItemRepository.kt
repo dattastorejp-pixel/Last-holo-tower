@@ -17,8 +17,7 @@ class ItemRepository(
   suspend fun ensureSeeded() = withContext(Dispatchers.IO) {
     val parsed = parseCsvFromAssets(context)
     if (parsed.isNotEmpty()) {
-      itemDao.clearAll()
-      itemDao.insertAll(parsed)
+      itemDao.replaceAll(parsed)
     }
   }
 
