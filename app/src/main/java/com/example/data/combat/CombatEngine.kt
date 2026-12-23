@@ -887,6 +887,7 @@ class CombatEngine {
                 if (trig != "battle_start") continue
                 if (!conditionsPass(item.ability, towers[side], slot)) continue
                 item.triggerCount++
+                towers[side].items[slot] = item
                 applyActivationAbility(side, 1 - side, slot, item, item.ability.effectType, allowChains = false)
                 towers[side].items[slot] = item
             }
