@@ -40,7 +40,7 @@ class ItemRepository(
 
       return rows.drop(1).mapIndexedNotNull { index, cols ->
         if (cols.isEmpty() || cols[0].isBlank()) return@mapIndexedNotNull null
-        val padded = cols + List((20 - cols.size).coerceAtLeast(0)) { "" }
+        val padded = cols + List((21 - cols.size).coerceAtLeast(0)) { "" }
 
         val name = padded[0].trim()
         val slug = name.lowercase()
@@ -93,6 +93,7 @@ class ItemRepository(
           rarityTierName = rarity.name,
           abilityTrigger = abilityTrigger,
           abilityDataJson = abilityDataJson,
+          critResistance = padded[20].trim().toIntOrNull(),
         )
       }
     }
