@@ -11,6 +11,13 @@ import kotlin.math.min
  * overtime, Multicast, Charges, ailments, crits, healing, lifesteal, block, overcap.
  */
 
+data class TowerSnapshot(
+    val hp: Double,
+    val maxHp: Double,
+    val block: Double,
+    val ailments: Map<String, Int>,
+)
+
 class CombatEngine {
 
     // ---------- configuration ----------
@@ -61,6 +68,12 @@ class CombatEngine {
 
         finishIfNotFinished()
 
+        val events = log.toList()
+        val snapshots = listOf(
+            getTowerSnapshot(0),
+            getTowerSnapshot(1)
+        )
+
         return BattleResult(
             winner = winner,
             reason = finishReason,
@@ -70,7 +83,10 @@ class CombatEngine {
             permanentBonuses = towers[0].items
                 .filterNotNull()
                 .associate { it.itemId to it.permanentBonusStats.toMap() }
-                .filter { it.second.isNotEmpty() }
+                .filter { it.second.isNotEmpty() },
+            events = events,
+            initialPlayerSnapshot = snapshots[0],
+            initialEnemySnapshot = snapshots[1]
         )
     }
 
@@ -665,6 +681,23 @@ class CombatEngine {
         var newHp = towers[side].hp + actualChange
         val overcapLimit = newMax * 1.5
         towers[side].hp = max(0.0, min(newHp, overcapLimit))
+    }
+
+    fun getEvents(): List<CombatEvent> {
+        return log.toList()
+    }
+
+    fun getTowerSnapshot(side: Int): TowerSnapshot {
+        if (side < 0 || side >= towers.size) {
+            return TowerSnapshot(0, 0, 0, emptyMap())
+        }
+        val tower = towers[side]
+        return TowerSnapshot(
+            hp = tower.hp,
+            maxHp = tower.maxHp,
+            block = tower.block,
+            ailments = tower.ailments.mapKeys { it.key.name.lowercase() }.mapValues { it.value }
+        )
     }
 
     private fun finishIfNotFinished() {

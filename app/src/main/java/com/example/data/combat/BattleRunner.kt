@@ -106,7 +106,7 @@ object BattleRunner {
         )
     }
 
-    private fun toCombatItem(owned: OwnedItem): CombatItem {
+    fun toCombatItem(owned: OwnedItem): CombatItem {
         val entity = owned.entity
         val stats = CombatStats(
             damage = entity.damage ?: 0.0,

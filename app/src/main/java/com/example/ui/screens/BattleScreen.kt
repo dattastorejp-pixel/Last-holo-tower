@@ -284,6 +284,16 @@ fun BattleScreen(
             top = towerTopOffset,
           ),
       ) {
+        // Live battle overlay (timer, HP bars, ailments, log)
+        val live = viewModel.liveBattle.value
+        if (live.isActive) {
+          LiveBattleOverlay(
+            live = live,
+            compact = compact,
+          )
+        }
+
+        if (outcome == BattleOutcome.NONE) {
         if (outcome == BattleOutcome.NONE) {
           ExpoImageButton(
             resId = R.drawable.img_btn_battle_fight,
@@ -291,8 +301,8 @@ fun BattleScreen(
             aspectRatio = 467f / 184f,
             height = if (compact) 54.dp else 66.dp,
             testTag = "battle_fight_button",
-            enabled = shop.towerSlots.any { it != null } && outcome == BattleOutcome.NONE,
-            onClick = { viewModel.runCombatFromShop() },
+            enabled = shop.towerSlots.any { it != null } && outcome == BattleOutcome.NONE && !viewModel.liveBattle.value.isActive,
+            onClick = { viewModel.runLiveCombat() },
             modifier = Modifier.align(Alignment.Center),
           )
         } else {
@@ -483,6 +493,218 @@ private fun ExpoImageButton(
       contentDescription = contentDescription,
       contentScale = ContentScale.Fit,
       modifier = Modifier.fillMaxSize(),
+    )
+  }
+}
+
+@Composable
+private fun LiveBattleOverlay(
+  live: LiveBattleState,
+  compact: Boolean,
+) {
+  Box(
+    modifier = Modifier.fillMaxSize(),
+    contentAlignment = Alignment.TopCenter,
+  ) {
+    Column(
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      // Battle Timer
+      Box(
+        modifier = Modifier
+          .shadow(3.dp, RoundedCornerShape(50))
+          .clip(RoundedCornerShape(50))
+          .background(
+            Brush.verticalGradient(
+              listOf(
+                if (live.isOvertime) Color(0xFFF39696) else Color(0xFF8FC4EE),
+                if (live.isOvertime) Color(0xFFF39696) else Color(0xFF6FA8DC),
+              ),
+            ),
+          )
+          .border(1.5.dp, if (live.isOvertime) Color(0xFFDC2626) else Color(0xFF1E4D8B), RoundedCornerShape(50))
+          .padding(horizontal = 12.dp, vertical = 6.dp),
+      ) {
+        Text(
+          text = if (live.isOvertime) "OVERTIME +${60 - live.timerSeconds}" else "TIME ${live.timerSeconds}s",
+          style = MaterialTheme.typography.titleMedium.copy(
+            fontFamily = CinzelFontFamily,
+            color = Color.White,
+            fontWeight = FontWeight.ExtraBold,
+            shadow = Shadow(Color.Black, Offset(0f, 1f), 2f),
+          ),
+        )
+      }
+
+      // Tower HP Comparison
+      Row(
+        modifier = Modifier
+          .shadow(4.dp, RoundedCornerShape(12.dp))
+          .clip(RoundedCornerShape(12.dp))
+          .background(Color(0x8A1E293B)),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+          Text(
+            text = "YOUR TOWER",
+            style = MaterialTheme.typography.labelSmall.copy(
+              color = HoloCyanBright,
+              fontWeight = FontWeight.ExtraBold,
+            ),
+          )
+          Text(
+            text = "${live.playerHp.toInt()} / ${live.playerMaxHp.toInt()}",
+            style = MaterialTheme.typography.titleMedium.copy(
+              fontFamily = CinzelFontFamily,
+              color = Color.White,
+              fontWeight = FontWeight.ExtraBold,
+            ),
+          )
+        }
+
+        Box(
+          modifier = Modifier
+            .width(1.dp)
+            .height(40.dp)
+            .background(Color(0xFF475569)),
+        )
+
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+          Text(
+            text = "ENEMY TOWER",
+            style = MaterialTheme.typography.labelSmall.copy(
+              color = Color(0xFFFBBF24),
+              fontWeight = FontWeight.ExtraBold,
+            ),
+          )
+          Text(
+            text = "${live.enemyHp.toInt()} / ${live.enemyMaxHp.toInt()}",
+            style = MaterialTheme.typography.titleMedium.copy(
+              fontFamily = CinzelFontFamily,
+              color = Color.White,
+              fontWeight = FontWeight.ExtraBold,
+            ),
+          )
+        }
+      }
+
+      // Ailment Stacks
+      Row(
+        modifier = Modifier
+          .shadow(3.dp, RoundedCornerShape(50))
+          .clip(RoundedCornerShape(50))
+          .background(Color(0x8A1E293B)),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        AilmentStack(
+          iconRes = R.drawable.ic_expo_poison,
+          label = "PSN",
+          value = live.playerAilments["poison"] ?: 0,
+          color = Color(0xFF4ADE80),
+          compact = compact,
+        )
+        AilmentStack(
+          iconRes = R.drawable.ic_expo_fire,
+          label = "BRN",
+          value = live.playerAilments["burn"] ?: 0,
+          color = Color(0xFFFB923C),
+          compact = compact,
+        )
+        AilmentStack(
+          iconRes = R.drawable.ic_expo_bolt,
+          label = "SHK",
+          value = live.playerAilments["shock"] ?: 0,
+          color = Color(0xFFFACC15),
+          compact = compact,
+        )
+        Box(
+          modifier = Modifier
+            .width(1.dp)
+            .height(24.dp)
+            .background(Color(0xFF475569)),
+        )
+        AilmentStack(
+          iconRes = R.drawable.ic_expo_poison,
+          label = "PSN",
+          value = live.enemyAilments["poison"] ?: 0,
+          color = Color(0xFF4ADE80),
+          compact = compact,
+        )
+        AilmentStack(
+          iconRes = R.drawable.ic_expo_fire,
+          label = "BRN",
+          value = live.enemyAilments["burn"] ?: 0,
+          color = Color(0xFFFB923C),
+          compact = compact,
+        )
+      }
+
+      // Battle Log (last 5 entries)
+      if (live.battleLog.isNotEmpty()) {
+        Column(
+          modifier = Modifier
+            .shadow(4.dp, RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xB8050A17))
+            .padding(10.dp),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          Text(
+            text = "BATTLE LOG",
+            style = MaterialTheme.typography.labelSmall.copy(
+              color = HoloCyanBright,
+              fontWeight = FontWeight.ExtraBold,
+            ),
+          )
+          live.battleLog.takeLast(5).forEach { entry ->
+            Text(
+              text = entry,
+              style = MaterialTheme.typography.bodySmall.copy(
+                color = Color.White,
+                fontSize = if (compact) 9.sp else 10.sp,
+              ),
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun AilmentStack(
+  @androidx.annotation.DrawableRes iconRes: Int,
+  label: String,
+  value: Int,
+  color: Color,
+  compact: Boolean,
+) {
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(2.dp),
+  ) {
+    Image(
+      painter = painterResource(id = iconRes),
+      contentDescription = null,
+      contentScale = ContentScale.Fit,
+      modifier = Modifier.size(if (compact) 14.dp else 16.dp),
+    )
+    Text(
+      text = "$label $value",
+      style = MaterialTheme.typography.labelSmall.copy(
+        color = color,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = if (compact) 9.sp else 10.sp,
+      ),
     )
   }
 }

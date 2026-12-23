@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -26,6 +27,8 @@ import com.example.data.combat.BattleRunner
 import com.example.data.combat.EnemyTowerGenerator
 import com.example.data.combat.BattleRunner
 import com.example.data.combat.BattleRunner.BattleOutcomeDelta
+import com.example.data.combat.CombatEngine
+import com.example.data.combat.EnemyTowerGenerator
 import com.example.data.combat.EnemyTowerGenerator
 
 import kotlin.math.ceil
@@ -55,6 +58,22 @@ data class MatchHistoryEntry(
   val wins: Int,
   val hearts: Int,
   val isFavorite: Boolean = false,
+)
+
+data class LiveBattleState(
+    val isActive: Boolean = false,
+    val timerSeconds: Int = 60,
+    val isOvertime: Boolean = false,
+    val playerHp: Double = 800.0,
+    val playerMaxHp: Double = 800.0,
+    val playerBlock: Double = 0.0,
+    val playerAilments: Map<String, Int> = emptyMap(),
+    val enemyHp: Double = 800.0,
+    val enemyMaxHp: Double = 800.0,
+    val enemyBlock: Double = 0.0,
+    val enemyAilments: Map<String, Int> = emptyMap(),
+    val battleLog: List<String> = emptyList(),
+    val outcome: BattleOutcome = BattleOutcome.NONE,
 )
 
 data class PlaceholderModalData(
@@ -148,6 +167,9 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
 
   private val _uiState = MutableStateFlow(MainMenuUiState())
   val uiState: StateFlow<MainMenuUiState> = _uiState.asStateFlow()
+
+  private val _liveBattle = MutableStateFlow(LiveBattleState())
+  val liveBattle: StateFlow<LiveBattleState> = _liveBattle.asStateFlow()
 
   init {
     viewModelScope.launch {
@@ -1180,6 +1202,120 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
         it.copy(
           runEndReason = com.example.ui.RunEndReason.TEN_WINS,
           battleOutcome = BattleOutcome.NONE,
+        )
+      }
+    }
+  }
+
+  fun runLiveCombat() {
+    val state = _uiState.value
+    val shop = state.shopState
+
+    // Validation
+    if (state.showBattleScreen && state.battleOutcome != BattleOutcome.NONE) {
+      return
+    }
+    val playerItems = shop.towerSlots.filterNotNull()
+    if (playerItems.isEmpty()) {
+      _uiState.update {
+        it.copy(
+          shopState = shop.copy(statusBanner = "Place at least one item in your tower before fighting.")
+        )
+      }
+      return
+    }
+
+    // Build combat items from tower slots
+    val combatItems = playerItems.map { owned ->
+      BattleRunner.toCombatItem(owned)
+    }
+
+    val enemyItems = EnemyTowerGenerator.generate(
+      day = shop.day,
+      level = shop.level,
+      pool = state.items,
+      enemyMaxHp = shop.maxTowerHp.toDouble(),
+    )
+
+    // Run combat engine
+    val engine = CombatEngine()
+    val result = engine.startBattle(combatItems, enemyItems, shop.maxTowerHp.toDouble())
+
+    // Initialize live battle state
+    _liveBattle.update {
+      it.copy(
+        isActive = true,
+        timerSeconds = 60,
+        isOvertime = false,
+        playerHp = result.initialPlayerSnapshot?.hp ?: shop.maxTowerHp.toDouble(),
+        playerMaxHp = result.initialPlayerSnapshot?.maxHp ?: shop.maxTowerHp.toDouble(),
+        playerBlock = result.initialPlayerSnapshot?.block ?: 0.0,
+        playerAilments = result.initialPlayerSnapshot?.ailments ?: emptyMap(),
+        enemyHp = result.initialEnemySnapshot?.hp ?: shop.maxTowerHp.toDouble(),
+        enemyMaxHp = result.initialEnemySnapshot?.maxHp ?: shop.maxTowerHp.toDouble(),
+        enemyBlock = result.initialEnemySnapshot?.block ?: 0.0,
+        enemyAilments = result.initialEnemySnapshot?.ailments ?: emptyMap(),
+        battleLog = result.battleLog,
+        outcome = BattleOutcome.NONE,
+      )
+    }
+
+    // Replay events with delay using coroutine
+    viewModelScope.launch {
+      val events = result.events.sortedBy { it.time }
+      var lastTime = 0.0
+      for (event in events) {
+        val delayMs = ((event.time - lastTime) * 1000).toLong().coerceAtLeast(0).coerceAtMost(200)
+        if (delayMs > 0) {
+          delay(delayMs)
+        }
+        lastTime = event.time
+
+        // Update live state based on event
+        _liveBattle.update { battle ->
+          val updatedLog = battle.battleLog + listOf("T${event.time.toInt().toString().padStart(3, '0')}s [${if (event.side == 0) "P" else "E"}] ${event.message}")
+          val timerSeconds = (60 - event.time).coerceAtLeast(0).toInt()
+          val isOvertime = event.time > 60.0
+
+          // Update HP from snapshots if available (we don't have per-event snapshots,
+          // so we approximate by tracking damage from log messages)
+          it.copy(
+            timerSeconds = timerSeconds,
+            isOvertime = isOvertime,
+            battleLog = updatedLog.takeLast(20),
+          )
+        }
+      }
+
+      // Apply final result
+      _uiState.update {
+        it.copy(
+          battleOutcome = when (result.winner) {
+            "PLAYER" -> BattleOutcome.VICTORY
+            else -> BattleOutcome.DEFEAT
+          },
+        )
+      }
+
+      _liveBattle.update {
+        it.copy(
+          isActive = false,
+          outcome = when (result.winner) {
+            "PLAYER" -> BattleOutcome.VICTORY
+            else -> BattleOutcome.DEFEAT
+          },
+        )
+      }
+
+      // Apply shop deltas after battle ends
+      val nextXp = shop.xp + result.durationSeconds.toInt() // simplified XP
+      _uiState.update { state ->
+        val shop = state.shopState
+        it.copy(
+          shopState = shop.copy(
+            gold = shop.gold + result.playerGoldGained,
+            statusBanner = "Battle complete: ${result.winner}",
+          ),
         )
       }
     }

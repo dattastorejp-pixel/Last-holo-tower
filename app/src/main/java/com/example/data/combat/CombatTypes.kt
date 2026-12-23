@@ -112,6 +112,9 @@ data class BattleResult(
     val battleLog: List<String>,
     val playerGoldGained: Int,
     val permanentBonuses: Map<String, Map<String, Double>>, // itemId -> stat -> amount
+    val events: List<CombatEvent> = emptyList(),
+    val initialPlayerSnapshot: TowerSnapshot? = null,
+    val initialEnemySnapshot: TowerSnapshot? = null,
 )
 
 data class CombatEvent(
