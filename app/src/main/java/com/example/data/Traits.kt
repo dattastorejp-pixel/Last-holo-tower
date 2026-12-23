@@ -666,6 +666,8 @@ data class TraitModifiers(
     val cooldownMult: Double = 1.0,
     val critChanceFlat: Double = 0.0,
     val critDamageMult: Double = 1.0,
+    val multicastChance: Double = 0.0,
+    val multicastFlat: Int = 0,
     val lifestealFlat: Double = 0.0,
     val shieldFlat: Double = 0.0,
     val reflectFlat: Double = 0.0,
@@ -705,6 +707,8 @@ object TraitModifierCalculator {
         var cooldownMult = 1.0
         var critChanceFlat = 0.0
         var critDamageMult = 1.0
+        var multicastChance = 0.0
+        var multicastFlat = 0
         var lifestealFlat = 0.0
         var shieldFlat = 0.0
         var reflectFlat = 0.0
@@ -728,30 +732,41 @@ object TraitModifierCalculator {
         var dayDiscount = 0.0
         var bossDamageMult = 1.0
         var bossResist = 0.0
-        var enemyDamageMult = 1.0
+        val enemyDamageMult = 1.0
         var mascotDamageMult = 1.0
         var weaponCooldownMult = 1.0
         var magicMulticastFlat = 0
         var gearBlockFlat = 0
         var foodHealFlat = 0
         var immortal = false
-        
+
         for (active in traits) {
             val def = active.definition
             val stacks = active.stackCount
             val stackedVal = TraitCatalog.calculateStackedValue(def, stacks)
-            
+
             when (def.effectType) {
                 TraitEffectType.DAMAGE_BOOST -> {
-                    if (def.id == "trait_hololive_blessing" && def.stackRule == StackRule.UNIQUE) {
-                        damageMult *= (1.0 + stackedVal / 100.0)
+                    if (def.id == "trait_hololive_blessing") {
+                        val mult = 1.0 + stackedVal / 100.0
+                        damageMult *= mult
+                        maxHpMult *= mult
+                        poisonMult *= mult
+                        critChanceFlat += stackedVal
+                        goldMult *= mult
+                        xpMult *= mult
+                        sellMult *= mult
                     } else {
                         damageMult *= (1.0 + stackedVal / 100.0)
                     }
                 }
                 TraitEffectType.COOLDOWN_REDUCTION -> {
                     cooldownMult *= (1.0 - stackedVal)
+                    if (def.id == "trait_infinite_mana") {
+                        multicastFlat += 2
+                    }
                 }
+                TraitEffectType.MULTICAST_CHANCE -> multicastChance += stackedVal
                 TraitEffectType.CRIT_BOOST -> critChanceFlat += stackedVal
                 TraitEffectType.CRIT_DAMAGE -> critDamageMult *= (1.0 + stackedVal / 100.0)
                 TraitEffectType.LIFESTEAL -> lifestealFlat += stackedVal
@@ -762,9 +777,15 @@ object TraitModifierCalculator {
                 TraitEffectType.BURN_CHAIN -> burnChain += stackedVal.toInt()
                 TraitEffectType.BLEED_STACK -> bleedExtraSeconds += stackedVal.toInt()
                 TraitEffectType.SHOCK_CHAIN -> shockChainChance += stackedVal / 100.0
-                TraitEffectType.GOLD_BOOST -> goldMult *= (1.0 + stackedVal)
+                TraitEffectType.GOLD_BOOST -> {
+                    goldMult *= (1.0 + stackedVal)
+                    if (def.id == "trait_golden_age") {
+                        xpMult *= 1.50
+                        incomeFlat += 2
+                    }
+                }
                 TraitEffectType.SELL_BONUS -> sellMult *= (1.0 + stackedVal)
-                TraitEffectType.REROLL_DISCOUNT -> rerollDiscount += stackedVal
+                TraitEffectType.REROLL_DISCOUNT -> rerollDiscount = (rerollDiscount + stackedVal).coerceAtMost(0.50)
                 TraitEffectType.XP_BOOST -> xpMult *= (1.0 + stackedVal)
                 TraitEffectType.INCOME_BOOST -> incomeFlat += stackedVal.toInt()
                 TraitEffectType.SHOP_SLOTS -> shopSlotsExtra += stackedVal.toInt()
@@ -783,23 +804,26 @@ object TraitModifierCalculator {
                 TraitEffectType.DAY_DISCOUNT -> dayDiscount += stackedVal
                 TraitEffectType.BOSS_DAMAGE -> {
                     bossDamageMult *= (1.0 + stackedVal / 100.0)
-                    enemyDamageMult *= (1.0 + stackedVal / 100.0)
+                    if (def.id == "trait_yagoo_nemesis") {
+                        bossResist = (bossResist + 0.50).coerceAtMost(0.90)
+                    }
                 }
-                TraitEffectType.BOSS_RESIST -> bossResist += stackedVal
+                TraitEffectType.BOSS_RESIST -> bossResist = (bossResist + stackedVal).coerceAtMost(0.90)
                 TraitEffectType.MASCOT_SYNERGY -> mascotDamageMult *= (1.0 + stackedVal / 100.0)
                 TraitEffectType.WEAPON_SYNERGY -> weaponCooldownMult *= (1.0 - stackedVal)
                 TraitEffectType.MAGIC_SYNERGY -> magicMulticastFlat += stackedVal.toInt()
                 TraitEffectType.GEAR_SYNERGY -> gearBlockFlat += stackedVal.toInt()
                 TraitEffectType.FOOD_SYNERGY -> foodHealFlat += stackedVal.toInt()
-                TraitEffectType.MULTICAST_CHANCE -> {} // Handled at item level
             }
         }
-        
+
         return TraitModifiers(
             damageMult = damageMult,
-            cooldownMult = cooldownMult,
+            cooldownMult = cooldownMult.coerceAtLeast(0.20),
             critChanceFlat = critChanceFlat,
             critDamageMult = critDamageMult,
+            multicastChance = multicastChance,
+            multicastFlat = multicastFlat,
             lifestealFlat = lifestealFlat,
             shieldFlat = shieldFlat,
             reflectFlat = reflectFlat,
@@ -825,7 +849,7 @@ object TraitModifierCalculator {
             bossResist = bossResist,
             enemyDamageMult = enemyDamageMult,
             mascotDamageMult = mascotDamageMult,
-            weaponCooldownMult = weaponCooldownMult,
+            weaponCooldownMult = weaponCooldownMult.coerceAtLeast(0.20),
             magicMulticastFlat = magicMulticastFlat,
             gearBlockFlat = gearBlockFlat,
             foodHealFlat = foodHealFlat,

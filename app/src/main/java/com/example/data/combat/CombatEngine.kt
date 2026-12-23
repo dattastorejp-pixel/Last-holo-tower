@@ -33,55 +33,123 @@ class CombatEngine {
     private var resolvingChain = false
     private val log = mutableListOf<CombatEvent>()
     private var modifiers: TraitModifiers = TraitModifiers()
+    private var isBossBattle = false
     private var newMaxTowerHp = 0
+    private var playerMaxHpDelta = 0.0
+    private val bleedHoldTicks = intArrayOf(0, 0)
+    private var initialSnapshots: List<TowerSnapshot> = emptyList()
 
-    fun startBattle(
-        playerItems: List<CombatItem>,
-        enemyItems: List<CombatItem>,
+    private data class DamageResolution(val hpDamage: Double, val absorbed: Double) {
+        val total: Double get() = hpDamage + absorbed
+    }
+
+    val isFinished: Boolean get() = finished
+    val currentElapsed: Double get() = elapsed
+    val isInOvertime: Boolean get() = overtime
+    val currentOvertimeRatePercent: Double get() = overtimeRatePercent
+
+    fun beginBattle(
+        playerItems: List<CombatItem?>,
+        enemyItems: List<CombatItem?>,
         playerMaxHp: Double = 800.0,
+        enemyMaxHp: Double = playerMaxHp,
         mods: TraitModifiers = TraitModifiers(),
-    ): BattleResult {
+        isBoss: Boolean? = null,
+    ) {
         modifiers = mods
         reset()
         randomize()
-        val playerTower = makeTower("PLAYER", playerItems, (playerMaxHp * mods.maxHpMult).toInt().toDouble())
-        val enemyTower = makeTower("ENEMY", enemyItems, playerMaxHp)
+        isBossBattle = isBoss ?: enemyItems.any { it?.itemId == "yagoo_god" }
+        val playerTower = makeTower(0, "PLAYER", playerItems, (playerMaxHp * mods.maxHpMult).coerceAtLeast(1.0))
+        val enemyTower = makeTower(1, "ENEMY", enemyItems, enemyMaxHp.coerceAtLeast(1.0))
         towers.add(playerTower)
         towers.add(enemyTower)
+        newMaxTowerHp = playerTower.maxHp.toInt()
+        initialSnapshots = listOf(
+            getTowerSnapshot(0),
+            getTowerSnapshot(1),
+        )
         log(0.0, "BATTLE START", 0, "start")
         log(0.0, "Enemy Siege deployed", 1, "start")
+    }
 
-        var remaining = 1000.0
-        while (remaining > 0.0 && !finished) {
-            val step = min(STEP_SECONDS, remaining)
-            remaining -= step
-            advance(step)
+    fun step(deltaSeconds: Double) {
+        if (finished || deltaSeconds <= 0.0) return
+        val maxRemaining = (1000.0 - elapsed).coerceAtLeast(0.0)
+        val delta = min(deltaSeconds, maxRemaining)
+        if (delta > 0.0) {
+            advance(delta)
         }
+        if (elapsed >= 1000.0 - 0.0001 && !finished) {
+            finishIfNotFinished()
+        }
+    }
 
+    fun finalizeBattle(): BattleResult {
         finishIfNotFinished()
-
         val events = log.toList()
-        val snapshots = listOf(
+        val finalSnapshots = listOf(
             getTowerSnapshot(0),
-            getTowerSnapshot(1)
+            getTowerSnapshot(1),
         )
-
+        val playerItems = towers.getOrNull(0)?.items ?: emptyList()
+        val bonusesBySlot = mutableMapOf<Int, Map<String, Double>>()
+        val typesBySlot = mutableMapOf<Int, List<String>>()
+        playerItems.forEachIndexed { idx, combatItem ->
+            if (combatItem != null) {
+                if (combatItem.permanentBonusStats.isNotEmpty()) {
+                    bonusesBySlot[idx] = combatItem.permanentBonusStats.toMap()
+                }
+                if (combatItem.addedItemTypes.isNotEmpty()) {
+                    typesBySlot[idx] = combatItem.addedItemTypes.toList()
+                }
+            }
+        }
         return BattleResult(
             winner = winner,
             reason = finishReason,
             durationSeconds = elapsed,
             battleLog = log.map { "T${it.time.toInt().toString().padStart(3, '0')}s [${if (it.side == 0) "P" else "E"}] ${it.message}" },
-            playerGoldGained = towers[0].goldGained,
-            permanentBonuses = towers[0].items
+            playerGoldGained = towers.getOrNull(0)?.goldGained ?: 0,
+            permanentBonuses = playerItems
                 .filterNotNull()
                 .associate { it.itemId to it.permanentBonusStats.toMap() }
                 .filter { it.value.isNotEmpty() },
+            permanentBonusesBySlot = bonusesBySlot,
+            addedTypesBySlot = typesBySlot,
             events = events,
-            initialPlayerSnapshot = snapshots[0],
-            initialEnemySnapshot = snapshots[1],
-            newMaxTowerHp = newMaxTowerHp,
+            initialPlayerSnapshot = initialSnapshots.getOrNull(0),
+            initialEnemySnapshot = initialSnapshots.getOrNull(1),
+            finalPlayerSnapshot = finalSnapshots[0],
+            finalEnemySnapshot = finalSnapshots[1],
+            newMaxTowerHp = towers.getOrNull(0)?.maxHp?.toInt() ?: newMaxTowerHp,
+            playerMaxHpDelta = playerMaxHpDelta.toInt(),
             xpGained = if (winner == "PLAYER") 15 else 11,
         )
+    }
+
+    fun startBattle(
+        playerItems: List<CombatItem?>,
+        enemyItems: List<CombatItem?>,
+        playerMaxHp: Double = 800.0,
+        mods: TraitModifiers = TraitModifiers(),
+        isBoss: Boolean? = null,
+    ): BattleResult {
+        beginBattle(
+            playerItems = playerItems,
+            enemyItems = enemyItems,
+            playerMaxHp = playerMaxHp,
+            enemyMaxHp = playerMaxHp,
+            mods = mods,
+            isBoss = isBoss,
+        )
+        var remaining = 1000.0
+        while (remaining > 0.0 && !finished) {
+            val stepSize = min(STEP_SECONDS, remaining)
+            remaining -= stepSize
+            advance(stepSize)
+        }
+        return finalizeBattle()
     }
 
     private fun reset() {
@@ -101,10 +169,22 @@ class CombatEngine {
         chainQueue.clear()
         resolvingChain = false
         log.clear()
+        isBossBattle = false
         newMaxTowerHp = 0
+        playerMaxHpDelta = 0.0
+        bleedHoldTicks[0] = 0
+        bleedHoldTicks[1] = 0
+        initialSnapshots = emptyList()
     }
 
-    private fun makeTower(name: String, items: List<CombatItem>, initialMaxHp: Double): TowerCombatState {
+    private fun effectiveCooldown(side: Int, item: CombatItem): Double {
+        val base = max(1.0, item.stat("cooldown"))
+        if (side != 0) return base
+        val weaponMult = if (item.hasType("Weapon")) modifiers.weaponCooldownMult else 1.0
+        return max(1.0, base * modifiers.cooldownMult * weaponMult)
+    }
+
+    private fun makeTower(side: Int, name: String, items: List<CombatItem?>, initialMaxHp: Double): TowerCombatState {
         val startingMaxHp = max(1.0, initialMaxHp)
         val tower = TowerCombatState(
             name = name,
@@ -112,20 +192,30 @@ class CombatEngine {
             hp = startingMaxHp,
             items = MutableList(9) { null }
         )
-        for (i in items.indices) {
-            if (i >= 9) break
-            val item = items[i]
+        for (i in 0 until min(9, items.size)) {
+            val item = items[i] ?: continue
+            val isActive = item.baseStats.charge != 0
             tower.items[i] = item.copy(
-                nextActivationAt = max(1.0, item.stat("cooldown")),
+                nextActivationAt = if (isActive) effectiveCooldown(side, item) else Double.POSITIVE_INFINITY,
                 charges = item.baseStats.charge,
                 maxCharges = item.baseStats.charge,
-                active = item.baseStats.charge != 0,
+                active = isActive,
                 pendingMulticast = 0,
                 shockDelayTotal = 0.0,
-                triggerCount = 0
+                triggerCount = 0,
+                runBonusStats = item.runBonusStats.toMutableMap(),
+                temporaryBonusStats = item.temporaryBonusStats.toMutableMap(),
+                permanentBonusStats = item.permanentBonusStats.toMutableMap(),
+                addedItemTypes = item.addedItemTypes.toMutableList(),
+                attackTimestamps = mutableListOf(),
             )
         }
         return tower
+    }
+
+    private fun canExecuteAttackWithinRateCap(item: CombatItem): Boolean {
+        item.attackTimestamps.removeAll { elapsed - it >= 1.0 - 1e-6 }
+        return item.attackTimestamps.size < 10
     }
 
     private fun advance(delta: Double) {
@@ -136,7 +226,8 @@ class CombatEngine {
             remaining -= step
             elapsed += step
 
-            if (!overtime && elapsed >= BATTLE_SECONDS) {
+            val wasOvertime = overtime
+            if (!overtime && elapsed + 1e-9 >= BATTLE_SECONDS) {
                 overtime = true
                 overtimeElapsed = 0.0
                 overtimeRatePercent = 1.0
@@ -157,7 +248,7 @@ class CombatEngine {
             processAttackEvents()
             if (finished) break
 
-            if (overtime) {
+            if (wasOvertime) {
                 overtimeElapsed += step
                 while (overtimeElapsed + 0.0001 >= 1.0 && !finished) {
                     overtimeElapsed -= 1.0
@@ -177,7 +268,10 @@ class CombatEngine {
                 if (item.pendingMulticast > 0) {
                     if (elapsed + 0.0001 >= item.nextMulticastAt) {
                         item.shockDelayTotal = 0.0
-                        executeAttack(side, slot, item)
+                        if (canExecuteAttackWithinRateCap(item)) {
+                            item.attackTimestamps.add(elapsed)
+                            executeAttack(side, slot, item)
+                        }
                         item.pendingMulticast--
                         item.nextMulticastAt += 0.1
                         towers[side].items[slot] = item
@@ -193,48 +287,78 @@ class CombatEngine {
     }
 
     private fun startItemActivation(side: Int, slot: Int, item: CombatItem) {
-        val cooldown = max(1.0, item.stat("cooldown"))
-        val multicast = max(0, item.stat("multicast").toInt())
+        val cooldown = effectiveCooldown(side, item)
+        var multicast = max(0, item.stat("multicast").toInt())
+        if (side == 0) {
+            multicast += modifiers.multicastFlat
+            if (item.hasType("Magic") && modifiers.magicMulticastFlat > 0 && Random.nextDouble() * 100.0 < modifiers.magicMulticastFlat) {
+                multicast++
+            }
+            if (modifiers.multicastChance > 0.0 && Random.nextDouble() * 100.0 < modifiers.multicastChance) {
+                multicast++
+            }
+        }
 
         if (item.charges == 0) {
             item.active = false
+            item.nextActivationAt = Double.POSITIVE_INFINITY
+            item.pendingMulticast = 0
             towers[side].items[slot] = item
             return
         }
         if (item.charges > 0) {
             item.charges--
-            if (item.charges == 0) item.active = false
+            if (item.charges == 0) {
+                item.active = false
+                item.nextActivationAt = Double.POSITIVE_INFINITY
+            } else {
+                item.nextActivationAt = elapsed + cooldown
+            }
+        } else {
+            item.nextActivationAt = elapsed + cooldown
         }
 
-        item.nextActivationAt = elapsed + cooldown
         item.shockDelayTotal = 0.0
         item.pendingMulticast = multicast
         item.nextMulticastAt = elapsed + 0.1
-        executeAttack(side, slot, item)
+        if (canExecuteAttackWithinRateCap(item)) {
+            item.attackTimestamps.add(elapsed)
+            executeAttack(side, slot, item)
+        }
         towers[side].items[slot] = item
     }
 
     private fun executeAttack(side: Int, slot: Int, item: CombatItem) {
         val enemySide = 1 - side
+        val isPlayer = side == 0
         val abilityType = item.ability.effectType
         chainResolutionsThisEvent = 0
         item.triggerCount++
 
-        val critChance = (item.stat("crit") + modifiers.critChanceFlat).coerceIn(0.0, 100.0)
+        val critChance = (item.stat("crit") + if (isPlayer) modifiers.critChanceFlat else 0.0).coerceIn(0.0, 100.0)
         val isCritical = rollCrit(critChance)
-        val critMult = critMultiplierFromBonus(item.stat("crit_multiplier_bonus")) * modifiers.critDamageMult
-        var baseDamage = max(0.0, item.stat("damage")) * modifiers.damageMult
+        val critMult = critMultiplierFromBonus(item.stat("crit_multiplier_bonus")) * (if (isPlayer) modifiers.critDamageMult else 1.0)
+        var baseDamage = max(0.0, item.stat("damage"))
 
-        if (side == 0) {
-            baseDamage *= modifiers.mascotDamageMult
+        if (isPlayer) {
+            baseDamage *= modifiers.damageMult
+            if (item.hasType("Mascot")) {
+                baseDamage *= modifiers.mascotDamageMult
+            }
+            if (isBossBattle) {
+                baseDamage *= modifiers.bossDamageMult
+            }
+        } else if (isBossBattle) {
+            baseDamage *= (1.0 - modifiers.bossResist.coerceIn(0.0, 0.90))
         }
 
         var damage = baseDamage
         if (isCritical) {
-            damage = baseDamage + (baseDamage * (critMult - 1.0))
+            damage = baseDamage * critMult
         }
 
-        val dealt = dealDamage(enemySide, damage, bypassBlock = false)
+        val damageRes = dealDamage(enemySide, damage, bypassBlock = false, allowReflect = true)
+        val dealt = damageRes.hpDamage
 
         var poison = max(0, item.stat("poison").toInt())
         var burn = max(0, item.stat("burn").toInt())
@@ -249,34 +373,62 @@ class CombatEngine {
         }
 
         if (abilityType != "enemy_poison_ramp_and_chance_self_poison") {
-            addAilment(enemySide, Ailment.POISON, (poison * modifiers.poisonMult).toInt())
+            val finalPoison = if (isPlayer) (poison * modifiers.poisonMult).toInt() else poison
+            addAilment(enemySide, Ailment.POISON, finalPoison)
         }
         addAilment(enemySide, Ailment.BURN, burn)
+        if (isPlayer && burn > 0 && modifiers.burnChain > 0) {
+            val extraTargets = min(modifiers.burnChain, max(0, towers[enemySide].items.count { it != null } - 1))
+            if (extraTargets > 0) {
+                addAilment(enemySide, Ailment.BURN, burn * extraTargets)
+            }
+        }
         if (abilityType != "enemy_bleed_ramp_counter_owned_by_self") {
             addAilment(enemySide, Ailment.BLEED, bleed)
+            if (isPlayer && bleed > 0 && modifiers.bleedExtraSeconds > 0) {
+                bleedHoldTicks[enemySide] = max(bleedHoldTicks[enemySide], modifiers.bleedExtraSeconds)
+            }
         }
         if (abilityType != "self_and_enemy_shock_ramp") {
             addAilment(enemySide, Ailment.SHOCK, shock)
+            if (isPlayer && shock > 0 && modifiers.shockChainChance > 0.0 && Random.nextDouble() < modifiers.shockChainChance.coerceIn(0.0, 1.0)) {
+                val activeEnemyItems = towers[enemySide].items.withIndex().filter { it.value != null && it.value!!.active }
+                if (activeEnemyItems.isNotEmpty()) {
+                    val picked = activeEnemyItems.random()
+                    picked.value?.let { targetItem ->
+                        targetItem.nextActivationAt += 0.25 * shock
+                        towers[enemySide].items[picked.index] = targetItem
+                    }
+                    addAilment(enemySide, Ailment.SHOCK, 1)
+                }
+            }
         }
 
-        val heal = item.stat("heal") + modifiers.foodHealFlat
+        val foodBonus = if (isPlayer && item.hasType("Food")) modifiers.foodHealFlat.toDouble() else 0.0
+        val heal = item.stat("heal") + foodBonus
         if (heal >= 0.0) {
             heal(side, heal)
         } else {
-            dealDamage(side, abs(heal), bypassBlock = false)
+            dealDamage(side, abs(heal), bypassBlock = false, allowReflect = false)
         }
 
-        val blockAmt = max(0.0, item.stat("shield")) + modifiers.shieldFlat
+        val gearBonus = if (isPlayer && item.hasType("Gear")) modifiers.gearBlockFlat.toDouble() else 0.0
+        val shieldBonus = if (isPlayer) modifiers.shieldFlat else 0.0
+        val blockAmt = max(0.0, item.stat("shield")) + shieldBonus + gearBonus
         towers[side].block += blockAmt
 
-        val lifestealPct = max(0.0, item.stat("lifesteal")) + modifiers.lifestealFlat
-        if (lifestealPct > 0.0 && dealt > 0.0) {
-            heal(side, dealt * lifestealPct / 100.0)
+        val lifestealPct = max(0.0, item.stat("lifesteal")) + (if (isPlayer) modifiers.lifestealFlat else 0.0)
+        if (lifestealPct > 0.0 && damageRes.total > 0.0) {
+            heal(side, damageRes.total * lifestealPct / 100.0, allowOvercap = false)
         }
 
         if (isCritical) {
             if (abilityType == "bleed_on_crit") {
-                addAilment(enemySide, Ailment.BLEED, item.ability.extra["bleed"]?.toString()?.toIntOrNull() ?: 3)
+                val critBleed = item.ability.extra["bleed"]?.toString()?.toIntOrNull() ?: 3
+                addAilment(enemySide, Ailment.BLEED, critBleed)
+                if (isPlayer && modifiers.bleedExtraSeconds > 0) {
+                    bleedHoldTicks[enemySide] = max(bleedHoldTicks[enemySide], modifiers.bleedExtraSeconds)
+                }
             }
             if (abilityType == "self_damage_on_crit") {
                 val bonus = item.ability.extra["damage_bonus"]?.toString()?.toDoubleOrNull() ?: 3.0
@@ -295,6 +447,8 @@ class CombatEngine {
             if (dealt > 0.0) {
                 append(": ${dealt.toInt()} DMG")
                 if (isCritical) append(" CRIT!")
+            } else if (damage > 0.0) {
+                append(": BLOCKED")
             } else if (blockAmt > 0.0) {
                 append(": +${blockAmt.toInt()} BLK")
             } else if (heal > 0.0) {
@@ -324,7 +478,7 @@ class CombatEngine {
             "adjacent_type_count_shield" -> {
                 var matching = 0
                 val reqType = item.ability.extra["required_item_type"]?.toString() ?: "Mascot"
-                for (neighbor in listOf(slot + 3, slot - 1, slot + 1)) {
+                for (neighbor in listOf(slot - 3, slot - 1, slot + 1, slot + 3)) {
                     if (isValidAdjacent(slot, neighbor) && slotHasType(ownSide, neighbor, reqType)) {
                         matching++
                     }
@@ -368,6 +522,9 @@ class CombatEngine {
             "enemy_bleed_ramp_counter_owned_by_self" -> {
                 val bleedAmt = item.stat("bleed").toInt() + item.triggerCount - 1
                 addAilment(enemySide, Ailment.BLEED, bleedAmt)
+                if (ownSide == 0 && bleedAmt > 0 && modifiers.bleedExtraSeconds > 0) {
+                    bleedHoldTicks[enemySide] = max(bleedHoldTicks[enemySide], modifiers.bleedExtraSeconds)
+                }
             }
             "self_and_enemy_shock_ramp" -> {
                 val enemyAmount = item.stat("shock").toInt() + item.triggerCount - 1
@@ -375,6 +532,17 @@ class CombatEngine {
                 val selfAmount = selfInitial + item.triggerCount - 1
                 addAilment(enemySide, Ailment.SHOCK, enemyAmount)
                 addAilment(ownSide, Ailment.SHOCK, selfAmount)
+                if (ownSide == 0 && enemyAmount > 0 && modifiers.shockChainChance > 0.0 && Random.nextDouble() < modifiers.shockChainChance.coerceIn(0.0, 1.0)) {
+                    val activeEnemyItems = towers[enemySide].items.withIndex().filter { it.value != null && it.value!!.active }
+                    if (activeEnemyItems.isNotEmpty()) {
+                        val picked = activeEnemyItems.random()
+                        picked.value?.let { targetItem ->
+                            targetItem.nextActivationAt += 0.25 * enemyAmount
+                            towers[enemySide].items[picked.index] = targetItem
+                        }
+                        addAilment(enemySide, Ailment.SHOCK, 1)
+                    }
+                }
             }
             "burn_per_adjacent_tag" -> {
                 val tag = item.ability.extra["unit_tag"]?.toString() ?: "JP: Gen 4"
@@ -387,12 +555,19 @@ class CombatEngine {
                     }
                 }
                 val perMatch = item.ability.extra["burn_per_matching_item"]?.toString()?.toIntOrNull() ?: 1
-                addAilment(enemySide, Ailment.BURN, matching * perMatch)
+                val totalBurn = matching * perMatch
+                addAilment(enemySide, Ailment.BURN, totalBurn)
+                if (ownSide == 0 && totalBurn > 0 && modifiers.burnChain > 0) {
+                    val extraTargets = min(modifiers.burnChain, max(0, towers[enemySide].items.count { it != null } - 1))
+                    if (extraTargets > 0) {
+                        addAilment(enemySide, Ailment.BURN, totalBurn * extraTargets)
+                    }
+                }
             }
             "chance_self_burn_on_non_crit" -> {}
             "restore_right_charge" -> {
                 val rightSlot = slot + 1
-                if (slot % 3 < 2 && rightSlot < 9) {
+                if (slot % 3 < 2 && rightSlot < 9 && rightSlot != slot) {
                     val rightItem = towers[ownSide].items[rightSlot] ?: return
                     if (rightItem.maxCharges > 0) {
                         val prev = rightItem.charges
@@ -400,7 +575,7 @@ class CombatEngine {
                         rightItem.charges = min(rightItem.maxCharges, prev + restore)
                         rightItem.active = rightItem.charges != 0
                         if (prev == 0 && rightItem.charges > 0) {
-                            rightItem.nextActivationAt = elapsed + max(1.0, rightItem.stat("cooldown"))
+                            rightItem.nextActivationAt = elapsed + effectiveCooldown(ownSide, rightItem)
                             rightItem.pendingMulticast = 0
                             rightItem.shockDelayTotal = 0.0
                         }
@@ -502,23 +677,32 @@ class CombatEngine {
         towers[side].ailments[ailment] = (towers[side].ailments[ailment] ?: 0) + amount
     }
 
-    private fun dealDamage(side: Int, amount: Double, bypassBlock: Boolean): Double {
-        var dmg = max(0.0, amount)
+    private fun dealDamage(side: Int, amount: Double, bypassBlock: Boolean, allowReflect: Boolean = false): DamageResolution {
+        val dmg = max(0.0, amount)
         var absorbed = 0.0
         if (!bypassBlock) {
             absorbed = min(towers[side].block, dmg)
             towers[side].block = max(0.0, towers[side].block - absorbed)
         }
         val hpDmg = dmg - absorbed
-        towers[side].hp = max(0.0, towers[side].hp - hpDmg)
-        return dmg
+        val minHp = if (side == 0 && modifiers.immortal) 1.0 else 0.0
+        towers[side].hp = max(minHp, towers[side].hp - hpDmg)
+        if (allowReflect && side == 0 && hpDmg > 0.0 && modifiers.reflectFlat > 0.0) {
+            val reflected = hpDmg * modifiers.reflectFlat / 100.0
+            if (reflected > 0.0) {
+                dealDamage(1, reflected, bypassBlock = false, allowReflect = false)
+            }
+        }
+        return DamageResolution(hpDamage = hpDmg, absorbed = absorbed)
     }
 
     private fun heal(side: Int, amount: Double, allowOvercap: Boolean = true) {
         if (amount <= 0.0) return
         val maxHp = towers[side].maxHp
-        val cap = maxHp * (if (allowOvercap) modifiers.overheatCap else 1.0)
-        towers[side].hp = min(cap, towers[side].hp + amount)
+        val cap = maxHp * (if (allowOvercap && side == 0) modifiers.overheatCap else if (allowOvercap) 1.5 else 1.0)
+        if (towers[side].hp < cap) {
+            towers[side].hp = min(cap, towers[side].hp + amount)
+        }
     }
 
     private fun resolveAilmentTick() {
@@ -533,10 +717,16 @@ class CombatEngine {
             val bleedStacks = towers[side].ailments[Ailment.BLEED] ?: 0
             val combined = burnStacks + bleedStacks
             if (combined > 0) {
-                dealDamage(side, combined.toDouble(), bypassBlock = false)
+                dealDamage(side, combined.toDouble(), bypassBlock = false, allowReflect = false)
             }
             towers[side].ailments[Ailment.BURN] = max(0, burnStacks - 1)
-            towers[side].ailments[Ailment.BLEED] = max(0, bleedStacks - 1)
+            if (bleedStacks > 0) {
+                if (bleedHoldTicks[side] > 0) {
+                    bleedHoldTicks[side]--
+                } else {
+                    towers[side].ailments[Ailment.BLEED] = max(0, bleedStacks - 1)
+                }
+            }
         }
         checkBattleEnd()
         if (finished) return
@@ -545,14 +735,20 @@ class CombatEngine {
             val shockStacks = towers[side].ailments[Ailment.SHOCK] ?: 0
             if (shockStacks > 0) {
                 val delay = shockStacks * 0.01
-                for (i in 0 until 9) {
-                    val item = towers[side].items[i] ?: continue
-                    item.nextActivationAt = max(item.nextActivationAt, elapsed) + delay
-                    if (item.pendingMulticast > 0) {
-                        item.nextMulticastAt = max(item.nextMulticastAt, elapsed) + delay
+                val activeIndices = (0 until 9).filter { idx ->
+                    val candidate = towers[side].items[idx]
+                    candidate != null && candidate.active
+                }
+                if (activeIndices.isNotEmpty()) {
+                    val pickedSlot = activeIndices.random()
+                    towers[side].items[pickedSlot]?.let { item ->
+                        item.nextActivationAt = max(item.nextActivationAt, elapsed) + delay
+                        if (item.pendingMulticast > 0) {
+                            item.nextMulticastAt = max(item.nextMulticastAt, elapsed) + delay
+                        }
+                        item.shockDelayTotal += delay
+                        towers[side].items[pickedSlot] = item
                     }
-                    item.shockDelayTotal += delay
-                    towers[side].items[i] = item
                 }
                 towers[side].ailments[Ailment.SHOCK] = shockStacks - 1
             }
@@ -563,7 +759,7 @@ class CombatEngine {
         for (side in 0 until 2) {
             val poisonStacks = towers[side].ailments[Ailment.POISON] ?: 0
             if (poisonStacks > 0) {
-                dealDamage(side, poisonStacks.toDouble(), bypassBlock = true)
+                dealDamage(side, poisonStacks.toDouble(), bypassBlock = true, allowReflect = false)
                 towers[side].ailments[Ailment.POISON] = poisonStacks - 1
             }
         }
@@ -577,7 +773,7 @@ class CombatEngine {
         for (side in 0 until 2) {
             val currentHp = towers[side].hp
             val dmg = currentHp * overtimeRatePercent / 100.0
-            dealDamage(side, dmg, bypassBlock = false)
+            dealDamage(side, dmg, bypassBlock = false, allowReflect = false)
         }
         log(elapsed, "Overtime ${overtimeRatePercent.toInt()}% surge", 0, "overtime")
         checkBattleEnd()
@@ -666,12 +862,14 @@ class CombatEngine {
         val newMax = max(1.0, oldMax + amount)
         val actualChange = newMax - oldMax
         towers[side].maxHp = newMax
-        var newHp = towers[side].hp + actualChange
-        val overcapLimit = newMax * modifiers.overheatCap
+        val newHp = towers[side].hp + actualChange
+        val overcapLimit = newMax * (if (side == 0) modifiers.overheatCap else 1.5)
         towers[side].hp = max(0.0, min(newHp, overcapLimit))
         if (side == 0) {
+            playerMaxHpDelta += actualChange
             newMaxTowerHp = newMax.toInt()
         }
+        checkBattleEnd()
     }
 
     private fun finishIfNotFinished() {
@@ -787,7 +985,8 @@ class CombatEngine {
 
     private fun isValidAdjacent(origin: Int, target: Int): Boolean {
         if (target < 0 || target >= 9) return false
-        return target == origin + 3 ||
+        return target == origin - 3 ||
+            target == origin + 3 ||
             (target == origin - 1 && origin % 3 > 0) ||
             (target == origin + 1 && origin % 3 < 2)
     }
@@ -926,9 +1125,9 @@ class CombatEngine {
             "adjacent" -> {
                 val result = mutableListOf<Int>()
                 if (sourceSlot >= 3) result.add(sourceSlot - 3)
-                if (sourceSlot < 6) result.add(sourceSlot + 3)
                 if (sourceSlot % 3 > 0) result.add(sourceSlot - 1)
                 if (sourceSlot % 3 < 2) result.add(sourceSlot + 1)
+                if (sourceSlot < 6) result.add(sourceSlot + 3)
                 result
             }
             else -> emptyList()

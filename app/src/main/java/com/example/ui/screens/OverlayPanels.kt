@@ -381,7 +381,7 @@ private fun BattleOutcomeSelectorPanel(
           onClick = { onPreviewRunEnd(RunEndReason.TEN_LOSSES) },
           modifier = Modifier.testTag("preview_ten_losses_button"),
         ) {
-          Text("10 Losses Screen", color = IdolCrimson)
+          Text("5 Lives Lost Screen", color = IdolCrimson)
         }
       }
     }

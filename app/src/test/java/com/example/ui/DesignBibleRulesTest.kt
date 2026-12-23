@@ -1,0 +1,222 @@
+package com.example.ui
+
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.MatchMode
+import com.example.data.UnitTag
+import com.example.data.UnitTagCatalog
+import com.example.data.db.GameItemEntity
+import com.example.data.db.HoloTowerDatabase
+import com.example.data.db.ItemRepository
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class DesignBibleRulesTest {
+
+  private fun newViewModel(): MainMenuViewModel {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    return MainMenuViewModel(app)
+  }
+
+  @Test
+  fun `default run starts Ranked with Bible economy and empty board`() {
+    val vm = newViewModel()
+    vm.openShopFromLobby()
+
+    val shop = vm.uiState.value.shopState
+    assertEquals(MatchMode.RANKED, shop.mode)
+    assertEquals(1, shop.day)
+    assertEquals(0, shop.wins)
+    assertEquals(10, shop.maxWins)
+    assertEquals(5, shop.hearts)
+    assertEquals(5, shop.maxHearts)
+    assertEquals(69, shop.gold)
+    assertEquals(1, shop.level)
+    assertEquals(0, shop.xp)
+    assertEquals(60, shop.maxXp)
+    assertEquals(60, shop.xpCost)
+    assertEquals(45, shop.income)
+    assertEquals(800, shop.towerHp)
+    assertEquals(800, shop.maxTowerHp)
+    assertEquals(10, shop.shopOffers.size)
+    assertTrue("Expected empty 3x3 Siege on run start", shop.towerSlots.all { it == null })
+    assertTrue("Expected empty 6-slot Backpack on run start", shop.benchSlots.all { it == null })
+  }
+
+  @Test
+  fun `freeze blocks reroll and preserves unbought offers across next day`() {
+    val vm = newViewModel()
+    vm.openShopFromLobby()
+
+    val initialGold = vm.uiState.value.shopState.gold
+    val initialOffers = vm.uiState.value.shopState.shopOffers
+    val initialRerolls = vm.uiState.value.shopState.rerollsThisShop
+
+    vm.toggleFreezeShop()
+    assertTrue(vm.uiState.value.shopState.isFrozen)
+
+    vm.rerollShop()
+    val afterBlockedReroll = vm.uiState.value.shopState
+    assertEquals(initialGold, afterBlockedReroll.gold)
+    assertEquals(initialRerolls, afterBlockedReroll.rerollsThisShop)
+    assertEquals(initialOffers, afterBlockedReroll.shopOffers)
+    assertTrue(afterBlockedReroll.isFrozen)
+
+    vm.leaveShopNextDay()
+    val day2 = vm.uiState.value.shopState
+    assertEquals(2, day2.day)
+    assertFalse(day2.isFrozen)
+    assertEquals(initialOffers, day2.shopOffers)
+    // Day 2 awards 40 + 5 * 1 = 45 income
+    assertEquals(initialGold + 45, day2.gold)
+  }
+
+  @Test
+  fun `instant level up uses 1 to 1 gold to xp, does not reset rerolls, and updates income`() {
+    val vm = newViewModel()
+    vm.openShopFromLobby()
+
+    vm.rerollShop()
+    val afterReroll = vm.uiState.value.shopState
+    assertEquals(1, afterReroll.rerollsThisShop)
+    assertEquals(66, afterReroll.gold) // 69 - 3
+
+    vm.buyShopXp()
+    val afterLevelUp = vm.uiState.value.shopState
+    assertEquals(2, afterLevelUp.level)
+    assertEquals(0, afterLevelUp.xp)
+    assertEquals(64, afterLevelUp.maxXp) // 56 + 4*2
+    assertEquals(64, afterLevelUp.xpCost)
+    assertEquals(6, afterLevelUp.gold) // 66 - 60
+    assertEquals(50, afterLevelUp.income) // 40 + 5*2
+    assertEquals(800, afterLevelUp.maxTowerHp) // No invented +350 HP
+    assertEquals(1, afterLevelUp.rerollsThisShop)
+
+    vm.leaveShopNextDay()
+    val day2 = vm.uiState.value.shopState
+    assertEquals(2, day2.day)
+    assertEquals(56, day2.gold) // 6 + 50
+    assertEquals(0, day2.rerollsThisShop)
+  }
+
+  @Test
+  fun `day pricing compounds 3 percent rounded up`() {
+    val vm = newViewModel()
+    val sample = GameItemEntity(
+      id = 999,
+      name = "Sample",
+      drawableKey = "test_item",
+      cost = 10,
+      tags = "Test",
+      packId = "gen0",
+      itemType = "Weapon",
+      ability = "",
+      rarityTierName = "ZERO_BLUE",
+    )
+    assertEquals(10, vm.getCurrentItemPrice(sample, 1)) // ceil(10 * 1.03^0) = 10
+    assertEquals(11, vm.getCurrentItemPrice(sample, 2)) // ceil(10 * 1.03^1) = 11
+    assertEquals(14, vm.getCurrentItemPrice(sample, 11)) // ceil(10 * 1.03^10) = 14
+  }
+
+  @Test
+  fun `sell refund uses ceil 60 percent of paid price with no minimum floor of 5`() = runBlocking {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val db = HoloTowerDatabase.getInstance(app)
+    val repo = ItemRepository(db.itemDao(), app)
+    repo.ensureSeeded()
+    val seeded = repo.allItems.first()
+    val cheapItem = seeded.minByOrNull { it.cost }
+    assertNotNull("Expected seeded items in database", cheapItem)
+
+    val paid = 3
+    val expectedRefund = kotlin.math.ceil(paid * 0.60).toInt() // 2, NOT 5
+    assertEquals(2, expectedRefund)
+
+    val vm = MainMenuViewModel(app)
+    vm.openShopFromLobby()
+    // Verify that selling a 1-3G item gives exact ceil(price * 0.60) in helper math & ShopState integration
+    val sampleCheap = GameItemEntity(
+      id = 12345,
+      name = "Cheap Charm",
+      drawableKey = "test_item",
+      cost = paid,
+      tags = "JP GEN0",
+      packId = "gen0",
+      itemType = "Gear",
+      ability = "",
+      rarityTierName = "ONE_SILVER",
+    )
+    val owned = com.example.data.db.OwnedItem(sampleCheap, paid)
+    val shop = vm.uiState.value.shopState.copy(
+      towerSlots = listOf(owned) + List(8) { null },
+      selectedTowerIndex = 0,
+      gold = 10,
+    )
+    // Inject via reflection only for this state check isn't ideal; use direct field verification through real API:
+    val field = vm.javaClass.getDeclaredField("_uiState")
+    field.isAccessible = true
+    @Suppress("UNCHECKED_CAST")
+    val stateFlow = field.get(vm) as kotlinx.coroutines.flow.MutableStateFlow<MainMenuUiState>
+    stateFlow.value = stateFlow.value.copy(shopState = shop)
+
+    vm.sellSelectedItem()
+    assertEquals(12, vm.uiState.value.shopState.gold) // 10 + ceil(3 * 0.60) = 12
+    assertTrue(vm.uiState.value.shopState.towerSlots[0] == null)
+  }
+
+  @Test
+  fun `all 17 UnitTags map cleanly to seeded item pools`() = runBlocking {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val db = HoloTowerDatabase.getInstance(app)
+    val repo = ItemRepository(db.itemDao(), app)
+    repo.ensureSeeded()
+    val allItems = repo.allItems.first()
+
+    val mappedTags = allItems.flatMap {
+      UnitTagCatalog.unitTagsForPack(it.packId, it.secondaryPackId, it.tags)
+    }.toSet()
+
+    val missing = UnitTag.values().filter { it !in mappedTags }
+    assertTrue("Expected all 17 UnitTags to have items, missing: $missing", missing.isEmpty())
+  }
+
+  @Test
+  fun `starting new run resets prior traits, mode, hearts, wins, and board`() {
+    val vm = newViewModel()
+    vm.openModeLobby(MatchMode.CASUAL)
+    vm.openUnitTagSelection()
+    vm.openTraitSelection()
+    (0 until 15).forEach { vm.toggleTraitCandidate(it) }
+    vm.spinTraitSlots()
+
+    assertEquals(MatchMode.CASUAL, vm.uiState.value.shopState.mode)
+    assertTrue(vm.uiState.value.shopState.activeTraits.isNotEmpty())
+
+    // Simulate run progress then start a fresh Ranked run
+    vm.leaveShopNextDay()
+    vm.openModeLobby(MatchMode.RANKED)
+    vm.openShopFromLobby()
+
+    val fresh = vm.uiState.value.shopState
+    assertEquals(MatchMode.RANKED, fresh.mode)
+    assertEquals(1, fresh.day)
+    assertEquals(0, fresh.wins)
+    assertEquals(5, fresh.hearts)
+    assertEquals(69, fresh.gold)
+    assertEquals(1, fresh.level)
+    assertTrue(fresh.activeTraits.isEmpty())
+    assertTrue(fresh.towerSlots.all { it == null })
+    assertTrue(fresh.benchSlots.all { it == null })
+    assertEquals(10, fresh.shopOffers.size)
+  }
+}

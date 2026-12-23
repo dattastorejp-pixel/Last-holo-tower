@@ -25,17 +25,18 @@ object EnemyTowerGenerator {
         pool: List<GameItemEntity>,
         enemyMaxHp: Double = 800.0,
         modifiers: TraitModifiers = TraitModifiers(),
-    ): List<CombatItem> {
+    ): List<CombatItem?> {
         val eligible = pool.filter { it.itemType.lowercase() != "consumable" }
-        if (eligible.isEmpty()) return emptyList()
+        if (eligible.isEmpty()) return List(9) { null }
 
         val slotCount = (2 + day).coerceIn(2, 9)
-        val items = mutableListOf<CombatItem>()
-        for (slot in 0 until slotCount) {
-            val item = eligible.random()
-            items.add(toCombatItem(item, day, level, modifiers))
+        return List(9) { slot ->
+            if (slot < slotCount) {
+                toCombatItem(eligible.random(), day, level, modifiers)
+            } else {
+                null
+            }
         }
-        return items
     }
 
     fun generateYagooBoss(day: Int, level: Int, modifiers: TraitModifiers = TraitModifiers()): List<CombatItem> {
@@ -47,7 +48,7 @@ object EnemyTowerGenerator {
             rarity = "THREE_CRIMSON",
             cost = 0,
             baseStats = CombatStats(
-                damage = (50.0 + (day * 5.0)) * modifiers.bossDamageMult,
+                damage = 50.0 + (day * 5.0),
                 cooldown = 2.0,
                 charge = -1,
                 crit = 15.0,
@@ -73,8 +74,13 @@ object EnemyTowerGenerator {
         return List(9) { boss.copy() }
     }
 
-    fun toCombatItem(entity: GameItemEntity, day: Int, level: Int, modifiers: TraitModifiers): CombatItem {
-        val stats = parseStats(entity, modifiers)
+    fun toCombatItem(
+        entity: GameItemEntity,
+        day: Int,
+        level: Int,
+        modifiers: TraitModifiers = TraitModifiers(),
+    ): CombatItem {
+        val stats = parseStats(entity)
         val ability = parseAbility(entity)
         val charges = entity.charge ?: -1
 
@@ -108,9 +114,9 @@ object EnemyTowerGenerator {
         )
     }
 
-    private fun parseStats(entity: GameItemEntity, modifiers: TraitModifiers): CombatStats {
+    private fun parseStats(entity: GameItemEntity): CombatStats {
         return CombatStats(
-            damage = (entity.damage ?: 0).toDouble() * modifiers.enemyDamageMult,
+            damage = (entity.damage ?: 0).toDouble(),
             cooldown = (entity.cooldown ?: 1.0).coerceAtLeast(1.0),
             charge = entity.charge ?: -1,
             crit = (entity.crit ?: 0).toDouble(),

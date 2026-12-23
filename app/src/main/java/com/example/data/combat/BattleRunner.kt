@@ -23,7 +23,11 @@ object BattleRunner {
         val events: List<CombatEvent>,
         val initialPlayerSnapshot: TowerSnapshot?,
         val initialEnemySnapshot: TowerSnapshot?,
+        val finalPlayerSnapshot: TowerSnapshot? = null,
+        val finalEnemySnapshot: TowerSnapshot? = null,
         val newMaxTowerHpFromEngine: Int,
+        val permanentBonusesBySlot: Map<Int, Map<String, Double>> = emptyMap(),
+        val addedTypesBySlot: Map<Int, List<String>> = emptyMap(),
     )
 
     fun runBattle(
@@ -42,18 +46,15 @@ object BattleRunner {
         isEndlessMode: Boolean = false,
         modifiers: TraitModifiers = TraitModifiers(),
     ): BattleOutcomeDelta {
-        val playerItems = towerSlots.filterNotNull().map { owned ->
-            toCombatItem(owned, modifiers)
+        val playerBoard: List<CombatItem?> = List(9) { idx ->
+            towerSlots.getOrNull(idx)?.let { owned -> toCombatItem(owned) }
         }
 
-        val playerBoard = List(9) { idx ->
-            if (idx < playerItems.size) playerItems[idx] else null
-        }.filterNotNull()
-
-        val enemyItems = EnemyTowerGenerator.generate(day, level, towerSlots.filterNotNull().map { it.entity }, currentMaxTowerHp.toDouble(), modifiers)
+        val enemyPool = towerSlots.filterNotNull().map { it.entity }
+        val enemyItems = EnemyTowerGenerator.generate(day, level, enemyPool, currentMaxTowerHp.toDouble(), modifiers)
 
         val engine = CombatEngine()
-        val result = engine.startBattle(playerBoard, enemyItems, (currentMaxTowerHp * modifiers.maxHpMult).toDouble(), modifiers)
+        val result = engine.startBattle(playerBoard, enemyItems, currentMaxTowerHp.toDouble(), modifiers)
 
         val outcome = when (result.winner) {
             "PLAYER" -> BattleOutcome.VICTORY
@@ -61,12 +62,12 @@ object BattleRunner {
         }
 
         var goldChange = (result.playerGoldGained * modifiers.goldMult).toInt()
-        var xpGained = when (outcome) {
+        val xpGained = when (outcome) {
             BattleOutcome.VICTORY -> (15 * modifiers.xpMult).toInt()
             BattleOutcome.DEFEAT, BattleOutcome.NONE -> (11 * modifiers.xpMult).toInt()
         }
         var heartsChange = 0
-        var newMaxTowerHp = currentMaxTowerHp
+        val newMaxTowerHp = (currentMaxTowerHp + result.playerMaxHpDelta).coerceAtLeast(1)
 
         when (outcome) {
             BattleOutcome.VICTORY -> {
@@ -79,7 +80,7 @@ object BattleRunner {
         }
 
         val nextDay = day + 1
-        val income = (40 + (5 * currentLevel) + modifiers.incomeFlat).toInt()
+        val income = (40 + (5 * currentLevel) + modifiers.incomeFlat).coerceAtLeast(0)
 
         var newWins = currentWins
         if (outcome == BattleOutcome.VICTORY) {
@@ -102,25 +103,29 @@ object BattleRunner {
             events = result.events,
             initialPlayerSnapshot = result.initialPlayerSnapshot,
             initialEnemySnapshot = result.initialEnemySnapshot,
+            finalPlayerSnapshot = result.finalPlayerSnapshot,
+            finalEnemySnapshot = result.finalEnemySnapshot,
             newMaxTowerHpFromEngine = result.newMaxTowerHp,
+            permanentBonusesBySlot = result.permanentBonusesBySlot,
+            addedTypesBySlot = result.addedTypesBySlot,
         )
     }
 
     fun toCombatItem(owned: OwnedItem, modifiers: TraitModifiers = TraitModifiers()): CombatItem {
         val entity = owned.entity
         val baseStats = CombatStats(
-            damage = (entity.damage ?: 0).toDouble() * modifiers.damageMult,
-            cooldown = (entity.cooldown ?: 1.0) * modifiers.cooldownMult * modifiers.weaponCooldownMult,
+            damage = (entity.damage ?: 0).toDouble(),
+            cooldown = (entity.cooldown ?: 1.0).coerceAtLeast(1.0),
             charge = entity.charge ?: -1,
-            crit = (entity.crit ?: 0).toDouble() + modifiers.critChanceFlat,
-            crit_multiplier_bonus = modifiers.critDamageMult - 2.0,
+            crit = (entity.crit ?: 0).toDouble(),
+            crit_multiplier_bonus = 0.0,
             multicast = entity.multicast ?: 0,
             poison = entity.poison ?: 0,
             burn = entity.burn ?: 0,
             bleed = entity.bleed ?: 0,
             shock = entity.shock ?: 0,
-            shield = (entity.shield ?: 0).toDouble() + modifiers.shieldFlat,
-            heal = (entity.heal ?: 0).toDouble() + modifiers.foodHealFlat,
+            shield = (entity.shield ?: 0).toDouble(),
+            heal = (entity.heal ?: 0).toDouble(),
             lifesteal = (entity.lifesteal ?: 0).toDouble(),
         )
 
@@ -171,7 +176,7 @@ object BattleRunner {
             t.contains("lifesteal") -> "self_lifesteal_ramp"
             t.contains("poison") -> "flat_self_poison"
             t.contains("block") -> "on_trigger_gain_block"
-            t.contains("magic") && text.contains("poison") -> "left_magic_enemy_poison"
+            t.contains("magic") && t.contains("poison") -> "left_magic_enemy_poison"
             t.contains("heal") && t.contains("poison") -> "heal_per_enemy_poison"
             t.contains("charge") && t.contains("right") -> "restore_right_charge"
             t.contains("gold") -> "gain_gold"

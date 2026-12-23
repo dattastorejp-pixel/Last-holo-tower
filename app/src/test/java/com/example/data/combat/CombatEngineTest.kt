@@ -293,4 +293,397 @@ class CombatEngineTest {
     // Should complete without error
     assertTrue(result.winner.isNotEmpty())
   }
+
+  private fun typedItem(
+    id: String,
+    itemType: String,
+    damage: Double = 0.0,
+    cooldown: Double = 1.0,
+    crit: Double = 0.0,
+    block: Double = 0.0,
+    heal: Double = 0.0,
+    lifesteal: Double = 0.0,
+    burn: Int = 0,
+    bleed: Int = 0,
+    shock: Int = 0,
+    abilityEffect: String = "none",
+    abilityExtra: Map<String, Any> = emptyMap(),
+  ): CombatItem {
+    return item(
+      id = id,
+      damage = damage,
+      cooldown = cooldown,
+      crit = crit,
+      block = block,
+      shock = shock,
+      abilityEffect = abilityEffect,
+      abilityExtra = abilityExtra,
+    ).copy(
+      itemTypes = listOf(itemType),
+      baseStats = CombatStats(
+        damage = damage,
+        cooldown = cooldown,
+        charge = -1,
+        crit = crit,
+        crit_multiplier_bonus = 0.0,
+        multicast = 0,
+        poison = 0,
+        burn = burn,
+        bleed = bleed,
+        shock = shock,
+        shield = block,
+        heal = heal,
+        lifesteal = lifesteal,
+      ),
+    )
+  }
+
+  @Test
+  fun `tower 3x3 preserves null slots so slot 3 has no left neighbor`() {
+    val engine = CombatEngine()
+    val receiver = item("receiver", damage = 10.0, cooldown = 1.0)
+    val buffer = item(
+      "buffer",
+      damage = 0.0,
+      cooldown = 1.0,
+      abilityEffect = "buff_left_item_damage",
+      abilityExtra = mapOf("damage_bonus" to 100.0),
+    )
+    // Slot 2 is top-right; slot 3 is row 1 col 0 (has no left neighbor).
+    val playerSlots = listOf<CombatItem?>(
+      null, null, receiver,
+      buffer, null, null,
+      null, null, null,
+    )
+    val enemySlots = listOf<CombatItem?>(item("dummy", damage = 0.0, cooldown = 999.0))
+
+    engine.beginBattle(playerSlots, enemySlots, playerMaxHp = 500.0, enemyMaxHp = 500.0)
+    engine.step(2.05)
+    val enemySnap = engine.getTowerSnapshot(1)
+    // receiver deals 10.0 twice (t=1.0s, t=2.0s); buffer did NOT buff slot 2 across row boundary.
+    assertEquals(480.0, enemySnap.hp, 0.01)
+  }
+
+  @Test
+  fun `trait modifiers apply once in CombatEngine and never boost enemy`() {
+    val entity = com.example.data.db.GameItemEntity(
+      id = 1,
+      name = "Test Blade",
+      drawableKey = "test_weapon",
+      damage = 100,
+      cooldown = 1.0,
+      tags = "Test",
+      packId = "gen0",
+      itemType = "Weapon",
+      cost = 10,
+      ability = "",
+      rarityTierName = "ZERO_BLUE",
+    )
+    val owned = com.example.data.db.OwnedItem(entity, 10)
+    val combatPlayerItem = BattleRunner.toCombatItem(owned)
+    val combatEnemyItem = BattleRunner.toCombatItem(owned)
+    val mods = com.example.data.TraitModifiers(damageMult = 1.15)
+
+    // BattleRunner.toCombatItem leaves baseStats unbuffed (100.0) so modifiers aren't doubled.
+    assertEquals(100.0, combatPlayerItem.baseStats.damage, 0.01)
+
+    val engine = CombatEngine()
+    engine.beginBattle(listOf(combatPlayerItem), listOf(combatEnemyItem), playerMaxHp = 1000.0, enemyMaxHp = 1000.0, mods = mods)
+    engine.step(1.05)
+
+    // Enemy took 115.0 (single +15% bonus -> 885.0, NOT 132.25).
+    // Player gained +1 default block from on_trigger_gain_block then took unbuffed 100.0 enemy hit -> 901.0 HP.
+    assertEquals(901.0, engine.getTowerSnapshot(0).hp, 0.01)
+    assertEquals(885.0, engine.getTowerSnapshot(1).hp, 0.01)
+  }
+
+  @Test
+  fun `base crit deals 2x damage and critDamageMult scales multiplicatively`() {
+    val engine = CombatEngine()
+    val critSword = item("crit_sword", damage = 50.0, cooldown = 1.0, crit = 100.0)
+    val dummy = item("dummy", damage = 0.0, cooldown = 999.0)
+
+    engine.beginBattle(listOf(critSword), listOf(dummy), playerMaxHp = 1000.0, enemyMaxHp = 1000.0)
+    engine.step(1.05)
+    assertEquals(900.0, engine.getTowerSnapshot(1).hp, 0.01) // 50 * 2.0 = 100
+
+    val mods = com.example.data.TraitModifiers(critDamageMult = 1.25)
+    engine.beginBattle(listOf(critSword), listOf(dummy), playerMaxHp = 1000.0, enemyMaxHp = 1000.0, mods = mods)
+    engine.step(1.05)
+    assertEquals(875.0, engine.getTowerSnapshot(1).hp, 0.01) // 50 * 2.0 * 1.25 = 125
+  }
+
+  @Test
+  fun `boss traits increase player damage vs Yagoo and reduce Yagoo damage via bossResist`() {
+    val bossSlayer = com.example.data.TraitCatalog.getTrait("trait_boss_slayer")!!
+    val bossResist = com.example.data.TraitCatalog.getTrait("trait_boss_resistant")!!
+    val mods = com.example.data.TraitModifierCalculator.calculate(
+      listOf(
+        com.example.data.ActiveTrait(bossSlayer, 1), // +40% boss damage
+        com.example.data.ActiveTrait(bossResist, 1), // -30% boss damage taken
+      )
+    )
+    assertEquals(1.0, mods.enemyDamageMult, 0.001)
+    assertEquals(1.40, mods.bossDamageMult, 0.001)
+    assertEquals(0.30, mods.bossResist, 0.001)
+
+    val player = listOf(typedItem("p_hit", "Weapon", damage = 100.0, cooldown = 1.0))
+    val boss = listOf(typedItem("yagoo_god", "Boss Relic", damage = 100.0, cooldown = 1.0))
+    val engine = CombatEngine()
+    engine.beginBattle(player, boss, playerMaxHp = 1000.0, enemyMaxHp = 1000.0, mods = mods, isBoss = true)
+    engine.step(1.05)
+
+    // Player dealt 100 * 1.40 = 140 -> boss HP 860
+    // Boss dealt 100 * (1 - 0.30) = 70 -> player HP 930
+    assertEquals(860.0, engine.getTowerSnapshot(1).hp, 0.01)
+    assertEquals(930.0, engine.getTowerSnapshot(0).hp, 0.01)
+  }
+
+  @Test
+  fun `lifesteal includes blocked damage and never overcaps`() {
+    val engine = CombatEngine()
+    // Cooldowns clamp to min 1.0s.
+    // t=1.0s: Player hits for 20 (enemy block=0), no overcap heal (stays 1000). Enemy gains 100 block, hits for 50 -> pHp 950.
+    // t=2.0s: Player hits for 20 (100% absorbed by enemy block) -> Bible §9 lifesteal heals +20 -> pHp 970. Enemy hits for 50 -> pHp 920.
+    val player = listOf(typedItem("vamp", "Weapon", damage = 20.0, cooldown = 1.0, lifesteal = 100.0))
+    val enemy = listOf(typedItem("tank", "Gear", damage = 50.0, cooldown = 1.0, block = 100.0))
+
+    engine.beginBattle(player, enemy, playerMaxHp = 1000.0, enemyMaxHp = 1000.0)
+    engine.step(2.05)
+
+    assertEquals(920.0, engine.getTowerSnapshot(0).hp, 0.01)
+  }
+
+  @Test
+  fun `reflect, burnChain, bleedExtraSeconds, shockChain, immortal, and type synergies apply accurately`() {
+    val engine = CombatEngine()
+
+    // Test Immortal prevents death and Reflect returns unblocked damage (min cooldown 1.0s)
+    val immortalMods = com.example.data.TraitModifiers(immortal = true, reflectFlat = 50.0)
+    val zeroItem = typedItem("wall", "Gear", damage = 0.0, cooldown = 999.0)
+    val nuke = typedItem("nuke", "Weapon", damage = 500.0, cooldown = 0.5)
+    engine.beginBattle(listOf(zeroItem), listOf(nuke), playerMaxHp = 100.0, enemyMaxHp = 1000.0, mods = immortalMods)
+    engine.step(1.05)
+    assertEquals(1.0, engine.getTowerSnapshot(0).hp, 0.01)
+    assertEquals(750.0, engine.getTowerSnapshot(1).hp, 0.01) // 50% of 500 = 250 reflected
+
+    // Test Gear block + Food heal + Mascot damage ONLY affect matching item types
+    val synergyMods = com.example.data.TraitModifiers(
+      gearBlockFlat = 10,
+      foodHealFlat = 8,
+      mascotDamageMult = 1.5,
+      burnChain = 1,
+      bleedExtraSeconds = 2,
+      shockChainChance = 1.0,
+    )
+    val gear = typedItem("gear", "Gear", cooldown = 0.5, block = 5.0)
+    val food = typedItem("food", "Food", cooldown = 0.5, heal = 2.0, burn = 2, bleed = 3, shock = 1).copy(
+      baseStats = CombatStats(cooldown = 0.5, charge = 1, heal = 2.0, burn = 2, bleed = 3, shock = 1)
+    )
+    val weapon = typedItem("wep", "Weapon", cooldown = 0.5, damage = 10.0)
+    val inactiveDummy = typedItem("dummy", "Gear", cooldown = 999.0).copy(baseStats = CombatStats(cooldown = 999.0, charge = 0))
+    engine.beginBattle(listOf(gear, food, weapon), listOf(nuke.copy(baseStats = nuke.baseStats.copy(damage = 30.0)), inactiveDummy), playerMaxHp = 1000.0, enemyMaxHp = 1000.0, mods = synergyMods)
+    engine.step(1.05)
+    // Player went first at t=1.0s: +15 block, +10 heal (1010 HP), shockChain delayed enemy nuke (1.0 -> 1.25) so nuke hasn't fired yet!
+    assertEquals(1010.0, engine.getTowerSnapshot(0).hp, 0.01)
+    assertEquals(990.0, engine.getTowerSnapshot(1).hp, 0.01)
+    assertEquals(4, engine.getTowerSnapshot(1).ailments["burn"])
+    assertEquals(3, engine.getTowerSnapshot(1).ailments["bleed"])
+    assertEquals(2, engine.getTowerSnapshot(1).ailments["shock"])
+
+    // At t=1.30s, delayed enemy nuke has fired (30 dmg - 15 block = 15 dmg -> 995 HP)
+    engine.step(0.25)
+    assertEquals(995.0, engine.getTowerSnapshot(0).hp, 0.01)
+
+    // Step past t=2.0s ailment tick: bleedExtraSeconds = 2 holds bleed at 3 stacks
+    engine.step(0.75)
+    assertEquals(3, engine.getTowerSnapshot(1).ailments["bleed"])
+  }
+
+  @Test
+  fun `snapshots distinguish t=0 initial state from post-battle final state and overtime progresses smoothly`() {
+    val engine = CombatEngine()
+    val turtleA = typedItem("turtleA", "Gear", damage = 0.0, cooldown = 10.0, block = 0.0)
+    val turtleB = typedItem("turtleB", "Gear", damage = 0.0, cooldown = 10.0, block = 0.0)
+
+    engine.beginBattle(listOf(turtleA), listOf(turtleB), playerMaxHp = 1000.0, enemyMaxHp = 1000.0)
+    assertEquals(60, 60 - engine.currentElapsed.toInt())
+
+    engine.step(59.0)
+    assertTrue(!engine.isInOvertime)
+    assertEquals(59.0, engine.currentElapsed, 0.05)
+
+    engine.step(2.0) // t = 61.0s -> 1st overtime tick (1%)
+    assertTrue(engine.isInOvertime)
+    assertEquals(1.0, engine.currentOvertimeRatePercent, 0.001)
+    assertEquals(990.0, engine.getTowerSnapshot(0).hp, 0.5)
+
+    engine.step(10.0) // t = 71.0s -> 11th overtime tick (6%)
+    assertEquals(6.0, engine.currentOvertimeRatePercent, 0.001)
+
+    val result = engine.finalizeBattle()
+    assertEquals(1000.0, result.initialPlayerSnapshot?.hp ?: -1.0, 0.01)
+    assertTrue((result.finalPlayerSnapshot?.hp ?: 1000.0) < 900.0)
+  }
+
+  @Test
+  fun `legendary and utility traits calculate exact expected modifiers`() {
+    val blessing = com.example.data.TraitCatalog.getTrait("trait_hololive_blessing")!!
+    val infMana = com.example.data.TraitCatalog.getTrait("trait_infinite_mana")!!
+    val goldenAge = com.example.data.TraitCatalog.getTrait("trait_golden_age")!!
+    val yagooNem = com.example.data.TraitCatalog.getTrait("trait_yagoo_nemesis")!!
+    val thrifty = com.example.data.TraitCatalog.getTrait("trait_thrifty")!!
+
+    val mods = com.example.data.TraitModifierCalculator.calculate(
+      listOf(
+        com.example.data.ActiveTrait(blessing, 1),
+        com.example.data.ActiveTrait(infMana, 1),
+        com.example.data.ActiveTrait(goldenAge, 1),
+        com.example.data.ActiveTrait(yagooNem, 1),
+        com.example.data.ActiveTrait(thrifty, 3), // 45% reroll discount
+      )
+    )
+
+    assertEquals(1.10, mods.damageMult, 0.001)
+    assertEquals(1.10, mods.maxHpMult, 0.001)
+    assertEquals(0.50, mods.cooldownMult, 0.001)
+    assertEquals(2, mods.multicastFlat)
+    assertEquals(2.20, mods.goldMult, 0.001) // 1.10 * 2.0
+    assertEquals(1.65, mods.xpMult, 0.001)   // 1.10 * 1.50
+    assertEquals(2, mods.incomeFlat)
+    assertEquals(2.00, mods.bossDamageMult, 0.001)
+    assertEquals(0.50, mods.bossResist, 0.001)
+    assertEquals(0.45, mods.rerollDiscount, 0.001)
+  }
+
+  @Test
+  fun `minimum cooldown is clamped to 1 second even with cooldown reduction traits`() {
+    val engine = CombatEngine()
+    val fast = typedItem("fast", "Weapon", damage = 10.0, cooldown = 0.2)
+    val dummy = typedItem("dummy", "Gear", damage = 0.0, cooldown = 999.0)
+    val mods = com.example.data.TraitModifiers(cooldownMult = 0.2, weaponCooldownMult = 0.2)
+
+    engine.beginBattle(listOf(fast), listOf(dummy), playerMaxHp = 1000.0, enemyMaxHp = 1000.0, mods = mods)
+    engine.step(0.95)
+    assertEquals(1000.0, engine.getTowerSnapshot(1).hp, 0.01)
+
+    engine.step(0.10) // t = 1.05s
+    assertEquals(990.0, engine.getTowerSnapshot(1).hp, 0.01)
+  }
+
+  @Test
+  fun `item attacks are capped at 10 per second regardless of multicast`() {
+    val engine = CombatEngine()
+    val spammer = item("spammer", damage = 1.0, cooldown = 1.0, multicast = 20)
+    val dummy = item("dummy", damage = 0.0, cooldown = 999.0)
+
+    engine.beginBattle(listOf(spammer), listOf(dummy), playerMaxHp = 1000.0, enemyMaxHp = 1000.0)
+    // Fires at t=1.0 then multicast every 0.1s up to 1.99s (10 attacks total within 1s window)
+    engine.step(1.98)
+    val damageTaken = 1000.0 - engine.getTowerSnapshot(1).hp
+    assertEquals(10.0, damageTaken, 0.01)
+  }
+
+  @Test
+  fun `lifesteal preserves pre-existing overcap hp without pushing higher`() {
+    val engine = CombatEngine()
+    val healer = typedItem("healer", "Food", cooldown = 1.0, heal = 200.0)
+    val vamp = typedItem("vamp", "Weapon", damage = 50.0, cooldown = 1.0, lifesteal = 100.0)
+    val dummy = typedItem("dummy", "Gear", cooldown = 999.0)
+
+    engine.beginBattle(listOf(healer, vamp), listOf(dummy), playerMaxHp = 1000.0, enemyMaxHp = 1000.0)
+    engine.step(1.05)
+    // Healer pushed HP to 1200 (overcap); lifesteal sees hp >= maxHp cap so it neither lowers nor raises 1200.
+    assertEquals(1200.0, engine.getTowerSnapshot(0).hp, 0.01)
+  }
+
+  @Test
+  fun `shock delays only one random active enemy item per tick`() {
+    val engine = CombatEngine()
+    val shocker = typedItem("shocker", "Weapon", damage = 0.0, cooldown = 1.0, shock = 50).copy(
+      baseStats = CombatStats(cooldown = 1.0, charge = 1, shock = 50),
+    )
+    val enemyA = typedItem("eA", "Weapon", damage = 10.0, cooldown = 2.0)
+    val enemyB = typedItem("eB", "Weapon", damage = 10.0, cooldown = 2.0)
+
+    engine.beginBattle(listOf(shocker), listOf(enemyA, enemyB), playerMaxHp = 1000.0, enemyMaxHp = 1000.0)
+    // t=1.0s: shocker applies 50 shock to enemy (shock tick already ran before attack).
+    engine.step(1.05)
+    assertEquals(50, engine.getTowerSnapshot(1).ailments["shock"])
+
+    // t=2.0s: shock tick runs BEFORE attacks, delaying ONE random enemy item by 0.50s (to t=2.50s).
+    // So at t=2.05s, exactly one enemy item has fired (10 dmg -> 990 HP), NOT 0 and NOT 20!
+    engine.step(1.00)
+    assertEquals(990.0, engine.getTowerSnapshot(0).hp, 0.01)
+    assertEquals(49, engine.getTowerSnapshot(1).ailments["shock"])
+  }
+
+  @Test
+  fun `zero charge item never activates and restore_right_charge does not self-restore`() {
+    val engine = CombatEngine()
+    val selfCharger = item(
+      "self_charger",
+      damage = 25.0,
+      cooldown = 1.0,
+      charge = 1,
+      abilityEffect = "restore_right_charge",
+      abilityExtra = mapOf("charge_restore" to 5),
+    )
+    val dummy = item("dummy", damage = 0.0, cooldown = 999.0)
+
+    engine.beginBattle(listOf(selfCharger), listOf(dummy), playerMaxHp = 1000.0, enemyMaxHp = 1000.0)
+    engine.step(3.05)
+    // Fired exactly once at t=1.0s, hit 0 charges, and did NOT restore its own charge.
+    assertEquals(975.0, engine.getTowerSnapshot(1).hp, 0.01)
+  }
+
+  @Test
+  fun `permanent bonuses are tracked by slot index for duplicate items`() {
+    val engine = CombatEngine()
+    val buffLeft = item(
+      "dup_buffer",
+      damage = 0.0,
+      cooldown = 1.0,
+      charge = 1,
+      abilityEffect = "consumable_add_stats",
+      abilityExtra = mapOf("target" to "self", "stat_name" to "damage", "amount" to 7.0, "duration" to "permanent"),
+    )
+    val unbuffedDup = item("dup_buffer", damage = 0.0, cooldown = 999.0)
+    val dummy = item("dummy", damage = 0.0, cooldown = 999.0)
+
+    engine.beginBattle(listOf(buffLeft, unbuffedDup), listOf(dummy), playerMaxHp = 500.0, enemyMaxHp = 500.0)
+    engine.step(1.05)
+    val result = engine.finalizeBattle()
+
+    assertEquals(7.0, result.permanentBonusesBySlot[0]?.get("damage") ?: 0.0, 0.001)
+    assertEquals(null, result.permanentBonusesBySlot[1])
+  }
+
+  @Test
+  fun `changeMaxHp persists positive and negative playerMaxHpDelta across battle end`() {
+    val engine = CombatEngine()
+    val growthItem = item(
+      "grow",
+      damage = 0.0,
+      cooldown = 999.0,
+    ).copy(
+      ability = CombatAbility(
+        effectType = "battle_end_max_hp",
+        trigger = "battle_end",
+        extra = mapOf("max_hp_bonus" to 120.0),
+      ),
+    )
+    val dummy = item("dummy", damage = 0.0, cooldown = 999.0)
+
+    val growResult = engine.startBattle(listOf(growthItem), listOf(dummy), playerMaxHp = 800.0)
+    assertEquals(120, growResult.playerMaxHpDelta)
+    assertEquals(920, growResult.newMaxTowerHp)
+
+    val shrinkItem = growthItem.copy(
+      ability = growthItem.ability.copy(extra = mapOf("max_hp_bonus" to -150.0)),
+    )
+    val shrinkResult = engine.startBattle(listOf(shrinkItem), listOf(dummy), playerMaxHp = 800.0)
+    assertEquals(-150, shrinkResult.playerMaxHpDelta)
+    assertEquals(650, shrinkResult.newMaxTowerHp)
+  }
 }

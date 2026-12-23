@@ -245,7 +245,7 @@ fun RunSummaryScreen(
             verticalArrangement = Arrangement.Center,
           ) {
             SummaryOutlinedTitle(
-              text = if (reason == RunEndReason.TEN_WINS) "10 Battles Won!" else "10 Lives Lost",
+              text = if (reason == RunEndReason.TEN_WINS) "${shop.maxWins} Battles Won!" else "${shop.maxHearts} Lives Lost",
               fillColor = if (reason == RunEndReason.TEN_WINS) Color(0xFF86EFAC) else Color(0xFFFDA4AF),
               outlineColor = if (reason == RunEndReason.TEN_WINS) Color(0xFF064E3B) else Color(0xFF881337),
               fontSize = if (compact) 22 else 28,

@@ -730,6 +730,7 @@ private fun TowerHpPedestalBase(
   compact: Boolean,
   modifier: Modifier = Modifier,
 ) {
+  val isOvercapped = !isFullBarOverride && towerHp > maxTowerHp
   val ratio = if (isFullBarOverride) {
     1f
   } else {
@@ -785,7 +786,11 @@ private fun TowerHpPedestalBase(
               .clip(RoundedCornerShape(50))
               .background(
                 Brush.verticalGradient(
-                  listOf(palette.hpTop, palette.hpMid, palette.hpBot),
+                  if (isOvercapped) {
+                    listOf(Color(0xFFFDE68A), palette.hpTop, palette.hpMid)
+                  } else {
+                    listOf(palette.hpTop, palette.hpMid, palette.hpBot)
+                  },
                 ),
               ),
           ) {
@@ -945,11 +950,20 @@ private fun ExpoTowerSlotCard(
     )
   }
 
+  val bonusDmg = item.permanentBonusStats["damage"]?.toInt() ?: 0
+  val bonusHeal = item.permanentBonusStats["heal"]?.toInt() ?: 0
+  val bonusShield = item.permanentBonusStats["shield"]?.toInt() ?: 0
+  val effectiveDmg = (entity.damage ?: 0) + bonusDmg
+  val effectiveHeal = (entity.heal ?: 0) + bonusHeal
+  val effectiveShield = (entity.shield ?: 0) + bonusShield
   val statInfo: Pair<String, Color>? = when {
     entity.id < 0 -> "BOSS" to Color(0xFF9F1239)
-    entity.damage != null -> "+${entity.damage} DMG" to Color(0xFF9F1239)
-    entity.heal != null -> "+${entity.heal} HEAL" to Color(0xFF15803D)
-    entity.shield != null -> "+${entity.shield} SHD" to Color(0xFF0369A1)
+    entity.damage != null -> "+$effectiveDmg DMG" to Color(0xFF9F1239)
+    entity.heal != null -> "+$effectiveHeal HEAL" to Color(0xFF15803D)
+    entity.shield != null -> "+$effectiveShield SHD" to Color(0xFF0369A1)
+    bonusDmg > 0 -> "+$bonusDmg DMG" to Color(0xFF9F1239)
+    bonusHeal > 0 -> "+$bonusHeal HEAL" to Color(0xFF15803D)
+    bonusShield > 0 -> "+$bonusShield SHD" to Color(0xFF0369A1)
     else -> null
   }
 

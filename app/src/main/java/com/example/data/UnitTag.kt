@@ -44,14 +44,47 @@ object UnitTagCatalog {
       "JP GEN4" -> UnitTag.JP_GEN4
       "JP GEN5" -> UnitTag.JP_GEN5
       "JP GAMERS" -> UnitTag.JP_GAMERS
-      "JP holoX" -> UnitTag.JP_GEN6  // Map holoX to Gen 6 as closest equivalent
+      "JP holoX" -> UnitTag.JP_GEN6
       "ReGLOSS" -> UnitTag.DEV_IS_RG
       "FLOW GLOW" -> UnitTag.DEV_IS_FG
-      "EN" -> UnitTag.EN_GEN1  // Legacy EN maps to Gen 1
-      "ID" -> UnitTag.ID_GEN1  // Legacy ID maps to Gen 1
-      "ASOBI MAWARITAI" -> null  // No direct equivalent
+      "EN" -> UnitTag.EN_GEN1
+      "ID" -> UnitTag.ID_GEN1
       else -> null
     }
+  }
+
+  /**
+   * Resolve all UnitTags associated with an item (via packId/secondaryPackId and legacy tag).
+   */
+  fun unitTagsForPack(packId: String?, secondaryPackId: String? = null, legacyTag: String = ""): Set<UnitTag> {
+    val tags = mutableSetOf<UnitTag>()
+    fun mapPack(id: String?) {
+      when (id) {
+        "gen0" -> tags += UnitTag.JP_GEN0
+        "gen1" -> tags += UnitTag.JP_GEN1
+        "gen2" -> tags += UnitTag.JP_GEN2
+        "gamer" -> tags += UnitTag.JP_GAMERS
+        "gen3" -> tags += UnitTag.JP_GEN3
+        "gen4" -> tags += UnitTag.JP_GEN4
+        "gen5" -> tags += UnitTag.JP_GEN5
+        "holox" -> tags += UnitTag.JP_GEN6
+        "regions" -> tags += UnitTag.DEV_IS_RG
+        "flow_glow" -> tags += UnitTag.DEV_IS_FG
+        "myth" -> tags += UnitTag.EN_GEN1
+        "council" -> tags += UnitTag.EN_GEN2
+        "promise" -> tags += UnitTag.EN_GEN3
+        "advent", "justice" -> tags += UnitTag.EN_GEN4
+        "area15" -> tags += UnitTag.ID_GEN1
+        "holoro" -> tags += UnitTag.ID_GEN2
+        "holoh3ro" -> tags += UnitTag.ID_GEN3
+      }
+    }
+    mapPack(packId)
+    mapPack(secondaryPackId)
+    if (tags.isEmpty()) {
+      fromLegacyTag(legacyTag)?.let { tags += it }
+    }
+    return tags
   }
 
   /**

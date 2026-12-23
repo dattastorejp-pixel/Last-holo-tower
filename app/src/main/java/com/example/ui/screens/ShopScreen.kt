@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.data.ItemRarityTier
+import com.example.data.TraitModifierCalculator
 import com.example.data.db.GameItemEntity
 import kotlin.math.ceil
 import com.example.data.db.OwnedItem
@@ -150,64 +151,61 @@ fun ShopScreen(
       modifier = Modifier.fillMaxSize(),
     )
 
-    val shelfLeftX = mapBgX(SHELF_LEFT_NORM)
-    val shelfRightX = mapBgX(SHELF_RIGHT_NORM)
-    val shelfWidth = (shelfRightX - shelfLeftX).coerceAtLeast(180.dp)
-    val topDeckY = mapBgY(TOP_SHELF_DECK_Y_NORM)
-    val topFasciaY = mapBgY(TOP_SHELF_FASCIA_Y_NORM)
-    val botDeckY = mapBgY(BOT_SHELF_DECK_Y_NORM)
-    val botFasciaY = mapBgY(BOT_SHELF_FASCIA_Y_NORM)
+    val rawShelfLeftX = mapBgX(SHELF_LEFT_NORM)
+    val rawShelfRightX = mapBgX(SHELF_RIGHT_NORM)
     val compactRoot = TowerSceneLayout.isCompact(rootH)
+    val shelfLeftX = maxOf(rawShelfLeftX, rootW * TowerSceneLayout.LeftTowerWidthFraction + 16.dp)
+    val shelfRightX = minOf(rawShelfRightX, rootW - (if (compactRoot) 128.dp else 148.dp))
+    val shelfWidth = (shelfRightX - shelfLeftX).coerceAtLeast(180.dp)
 
-    // Compute card dimensions proportional to the painted shelf width & vertical gap between shelves
-    val cardSpacing = if (compactRoot) 8.dp else 10.dp
-    val cardWidth = ((shelfWidth - cardSpacing * 3 - 10.dp) / 4f).coerceIn(50.dp, 84.dp)
-    val coinPillHeight = if (compactRoot) 18.dp else 20.dp
-    // Guarantee bottom shelf price pills always stay clear above the bottom backpack dock tray
+    // 4-3-3 three-row Shop Offer layout framed cleanly between Top HUD and Bottom Dock Tray
+    val offers = shop.shopOffers
+    val row1Offers = offers.take(4)
+    val row2Offers = offers.drop(4).take(3)
+    val row3Offers = offers.drop(7)
+    val offerRows = listOf(
+      0 to row1Offers,
+      4 to row2Offers,
+      7 to row3Offers,
+    ).filter { it.second.isNotEmpty() }
+
+    val maxCols = maxOf(row1Offers.size, row2Offers.size, row3Offers.size, 4)
+    val cardSpacing = if (maxCols > 4) 6.dp else if (compactRoot) 8.dp else 10.dp
+    val cardWidth = ((shelfWidth - cardSpacing * (maxCols - 1) - 8.dp) / maxCols.toFloat()).coerceIn(38.dp, 82.dp)
+    val coinPillHeight = if (compactRoot) 17.dp else 19.dp
+
+    val topHudClearance = if (compactRoot) 54.dp else 64.dp
     val dockClearanceFromBottom = if (compactRoot) 58.dp else 66.dp
-    val safeBotFasciaY = botFasciaY.coerceAtMost(rootH - dockClearanceFromBottom - coinPillHeight / 2f)
-    val botShiftUp = (botFasciaY - safeBotFasciaY).coerceAtLeast(0.dp)
-    val safeBotDeckY = (botDeckY - botShiftUp).coerceAtLeast(topFasciaY + coinPillHeight + 48.dp)
-    val verticalGapBetweenShelves = (safeBotDeckY - topFasciaY).coerceAtLeast(64.dp)
-    val cardHeight = (verticalGapBetweenShelves * 0.70f).coerceIn(58.dp, 88.dp)
+    val shelfTopY = maxOf(topHudClearance, mapBgY(0.18f))
+    val shelfBottomY = (rootH - dockClearanceFromBottom).coerceAtLeast(shelfTopY + 180.dp)
+    val rowCount = offerRows.size.coerceAtLeast(1)
+    val rowGap = if (compactRoot) 6.dp else 8.dp
+    val availablePerRow = ((shelfBottomY - shelfTopY - rowGap * (rowCount - 1)) / rowCount.toFloat())
+    val cardHeight = (availablePerRow - coinPillHeight * 0.85f).coerceIn(44.dp, 84.dp)
+    val rowSpan = cardHeight + coinPillHeight * 0.85f + rowGap
 
-    // Painted-Shelf Offer Overlay (anchored directly to full-bleed backdrop image coordinates)
-    PaintedShelfOffersRow(
-      offers = shop.shopOffers.take(4),
-      startIndex = 0,
-      isFrozen = shop.isFrozen,
-      compact = compactRoot,
-      cardWidth = cardWidth,
-      cardHeight = cardHeight,
-      cardSpacing = cardSpacing,
-      coinPillHeight = coinPillHeight,
-      shelfLeftX = shelfLeftX,
-      shelfWidth = shelfWidth,
-      deckY = topDeckY,
-      fasciaY = topFasciaY,
-      day = shop.day,
-      viewModel = viewModel,
-      onInspectOffer = { item -> viewModel.openItemDetail(item) },
-      onBuyOffer = { idx -> viewModel.buyShopOffer(idx) },
-    )
-    PaintedShelfOffersRow(
-      offers = shop.shopOffers.drop(4).take(3),
-      startIndex = 4,
-      isFrozen = shop.isFrozen,
-      compact = compactRoot,
-      cardWidth = cardWidth,
-      cardHeight = cardHeight,
-      cardSpacing = cardSpacing,
-      coinPillHeight = coinPillHeight,
-      shelfLeftX = shelfLeftX,
-      shelfWidth = shelfWidth,
-      deckY = safeBotDeckY,
-      fasciaY = safeBotFasciaY,
-      day = shop.day,
-      viewModel = viewModel,
-      onInspectOffer = { item -> viewModel.openItemDetail(item) },
-      onBuyOffer = { idx -> viewModel.buyShopOffer(idx) },
-    )
+    offerRows.forEachIndexed { rowIdx, (startIdx, rowOffers) ->
+      val deckY = shelfTopY + cardHeight + rowSpan * rowIdx
+      val fasciaY = deckY + coinPillHeight * 0.45f
+      PaintedShelfOffersRow(
+        offers = rowOffers,
+        startIndex = startIdx,
+        isFrozen = shop.isFrozen,
+        compact = compactRoot,
+        cardWidth = cardWidth,
+        cardHeight = cardHeight,
+        cardSpacing = cardSpacing,
+        coinPillHeight = coinPillHeight,
+        shelfLeftX = shelfLeftX,
+        shelfWidth = shelfWidth,
+        deckY = deckY,
+        fasciaY = fasciaY,
+        day = shop.day,
+        viewModel = viewModel,
+        onInspectOffer = { item -> viewModel.openItemDetail(item) },
+        onBuyOffer = { idx -> viewModel.buyShopOffer(idx) },
+      )
+    }
 
     // Safe-area foreground chrome (Header + Shared Tower + Top HUD + Right Controls + Bottom Dock Tray)
     BoxWithConstraints(
@@ -406,11 +404,12 @@ fun ShopScreen(
           verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
         ) {
           ExpoActionPill(
-            text = "REROLL (${shop.rerollCost}G)",
+            text = if (shop.isFrozen) "LOCKED" else "REROLL (${shop.rerollCost}G)",
             iconRes = R.drawable.ic_expo_reroll,
             frameRes = R.drawable.img_btn_shop_reroll_frame,
             frameAspectRatio = 386f / 152f,
             contentColor = Color(0xFF5A3407),
+            dimmed = shop.isFrozen,
             compact = compact,
             testTag = "shop_reroll_button",
             onClick = { viewModel.rerollShop() },
@@ -427,7 +426,7 @@ fun ShopScreen(
             onClick = { viewModel.toggleFreezeShop() },
           )
           ExpoActionPill(
-            text = "BUY XP (${shop.xpCost}G)",
+            text = "LVL UP (${shop.xpCost}G)",
             iconRes = R.drawable.ic_expo_xp_arrows,
             frameRes = R.drawable.img_btn_shop_xp_frame,
             frameAspectRatio = 386f / 153f,
@@ -640,7 +639,7 @@ private fun ShopTopHudCluster(
         HudStatItem(
           iconRes = R.drawable.ic_expo_trophy,
           label = "Wins:",
-          value = "${shop.wins}/${shop.maxWins}",
+          value = if (shop.isEndlessMode) "${shop.wins}★" else "${shop.wins}/${shop.maxWins}",
           compact = compact,
         )
         HudStatItem(
@@ -668,7 +667,7 @@ private fun ShopTopHudCluster(
       Text("•", color = Color(0xFF94A3B8), fontSize = 8.sp)
       Text("10% Epic", color = Color(0xFF9333EA), fontSize = if (compact) 8.sp else 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
       Text("•", color = Color(0xFF94A3B8), fontSize = 8.sp)
-      Text("1% Legend", color = Color(0xFFC26A0A), fontSize = if (compact) 8.sp else 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+      Text("${shop.luckPercent}% Legend", color = Color(0xFFC26A0A), fontSize = if (compact) 8.sp else 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
   }
 }
@@ -708,7 +707,8 @@ private fun ShopBottomDockTray(
   val selectedOwned = shop.selectedTowerIndex?.let { shop.towerSlots.getOrNull(it) }
     ?: shop.selectedBenchIndex?.let { shop.benchSlots.getOrNull(it) }
   val selectedItem = selectedOwned?.entity
-  val sellRefund = selectedOwned?.let { ceil(it.purchasePrice * 0.60).toInt().coerceAtLeast(5) }
+  val sellModifiers = TraitModifierCalculator.calculate(shop.activeTraits)
+  val sellRefund = selectedOwned?.let { ceil(it.purchasePrice * 0.60 * sellModifiers.sellMult).toInt().coerceAtLeast(0) }
 
   Box(modifier = modifier) {
     Row(
@@ -1168,6 +1168,7 @@ private fun ExpoActionPill(
   onClick: () -> Unit,
   rotateIconUp: Boolean = false,
   isActiveFrost: Boolean = false,
+  dimmed: Boolean = false,
   useLightTextShadow: Boolean = false,
 ) {
   Box(
@@ -1176,6 +1177,7 @@ private fun ExpoActionPill(
       .minimumInteractiveComponentSize()
       .aspectRatio(frameAspectRatio)
       .graphicsLayer {
+        alpha = if (dimmed) 0.52f else 1f
         if (isActiveFrost) {
           scaleX = 1.03f
           scaleY = 1.03f

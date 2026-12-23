@@ -205,7 +205,10 @@ fun BattleScreen(
               verticalAlignment = Alignment.CenterVertically,
             ) {
               BattleHudStat(iconRes = R.drawable.ic_expo_sun, text = "${shop.day}")
-              BattleHudStat(iconRes = R.drawable.ic_expo_trophy, text = "${shop.wins}/${shop.maxWins}")
+              BattleHudStat(
+                iconRes = R.drawable.ic_expo_trophy,
+                text = if (shop.isEndlessMode) "${shop.wins}★" else "${shop.wins}/${shop.maxWins}",
+              )
               if (outcome == BattleOutcome.DEFEAT) {
                 BattleHudStat(
                   iconRes = R.drawable.ic_expo_defeat,
@@ -303,6 +306,7 @@ fun BattleScreen(
             LiveBattleOverlay(
               live = live,
               compact = compact,
+              onCycleSpeed = { viewModel.cycleBattleSpeed() },
               modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = if (compact) 6.dp else 10.dp),
@@ -543,6 +547,7 @@ private fun ExpoImageButton(
 private fun LiveBattleOverlay(
   live: LiveBattleState,
   compact: Boolean,
+  onCycleSpeed: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   Column(
@@ -550,36 +555,69 @@ private fun LiveBattleOverlay(
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
   ) {
-    // Battle Timer
-    Box(
-      modifier = Modifier
-        .shadow(3.dp, RoundedCornerShape(50))
-        .clip(RoundedCornerShape(50))
-        .background(
-          Brush.verticalGradient(
-            listOf(
-              if (live.isOvertime) Color(0xFFF39696) else Color(0xFF8FC4EE),
-              if (live.isOvertime) Color(0xFFE05353) else Color(0xFF4C8CD6),
-            ),
-          ),
-        )
-        .border(
-          1.5.dp,
-          if (live.isOvertime) Color(0xFFDC2626) else Color(0xFF1E4D8B),
-          RoundedCornerShape(50),
-        )
-        .padding(horizontal = 14.dp, vertical = 5.dp),
+    // Battle Timer + Speed Toggle
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-      Text(
-        text = if (live.isOvertime) "OVERTIME +${60 - live.timerSeconds}s" else "TIME ${live.timerSeconds}s",
-        style = MaterialTheme.typography.titleMedium.copy(
-          fontFamily = CinzelFontFamily,
-          color = Color.White,
-          fontSize = if (compact) 13.sp else 15.sp,
-          fontWeight = FontWeight.ExtraBold,
-          shadow = Shadow(Color.Black, Offset(0f, 1f), 2f),
-        ),
-      )
+      Box(
+        modifier = Modifier
+          .shadow(3.dp, RoundedCornerShape(50))
+          .clip(RoundedCornerShape(50))
+          .background(
+            Brush.verticalGradient(
+              listOf(
+                if (live.isOvertime) Color(0xFFF39696) else Color(0xFF8FC4EE),
+                if (live.isOvertime) Color(0xFFE05353) else Color(0xFF4C8CD6),
+              ),
+            ),
+          )
+          .border(
+            1.5.dp,
+            if (live.isOvertime) Color(0xFFDC2626) else Color(0xFF1E4D8B),
+            RoundedCornerShape(50),
+          )
+          .padding(horizontal = 12.dp, vertical = 5.dp),
+      ) {
+        Text(
+          text = if (live.isOvertime) {
+            "OVERTIME +${live.overtimeSeconds}s (${live.overtimeRatePercent}%/s)"
+          } else {
+            "TIME ${live.timerSeconds}s"
+          },
+          style = MaterialTheme.typography.titleMedium.copy(
+            fontFamily = CinzelFontFamily,
+            color = Color.White,
+            fontSize = if (compact) 11.5.sp else 13.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            shadow = Shadow(Color.Black, Offset(0f, 1f), 2f),
+          ),
+          maxLines = 1,
+        )
+      }
+
+      Box(
+        modifier = Modifier
+          .minimumInteractiveComponentSize()
+          .shadow(2.dp, RoundedCornerShape(50))
+          .clip(RoundedCornerShape(50))
+          .background(Color(0xD90F172A))
+          .border(1.2.dp, IdolGold, RoundedCornerShape(50))
+          .clickable(onClick = onCycleSpeed)
+          .padding(horizontal = 9.dp, vertical = 5.dp)
+          .testTag("battle_speed_button"),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(
+          text = "${live.speedMultiplier}x",
+          style = MaterialTheme.typography.labelLarge.copy(
+            color = IdolGoldHighlight,
+            fontSize = if (compact) 11.sp else 12.sp,
+            fontWeight = FontWeight.ExtraBold,
+          ),
+          maxLines = 1,
+        )
+      }
     }
 
     // Active action callout pill

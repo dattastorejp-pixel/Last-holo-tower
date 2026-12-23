@@ -69,6 +69,9 @@ data class LiveBattleState(
     val isActive: Boolean = false,
     val timerSeconds: Int = 60,
     val isOvertime: Boolean = false,
+    val overtimeSeconds: Int = 0,
+    val overtimeRatePercent: Int = 1,
+    val speedMultiplier: Int = 1,
     val playerHp: Double = 800.0,
     val playerMaxHp: Double = 800.0,
     val playerBlock: Double = 0.0,
@@ -98,21 +101,21 @@ data class ShopUiState(
   val day: Int = 1,
   val wins: Int = 0,
   val maxWins: Int = 10,
-  val hearts: Int = 10,
-  val maxHearts: Int = 10,
-  val gold: Int = 65,
-  val income: Int = 55,
-  val level: Int = 3,
-  val xp: Int = 12,
+  val hearts: Int = 5,
+  val maxHearts: Int = 5,
+  val gold: Int = 69,
+  val income: Int = 45,
+  val level: Int = 1,
+  val xp: Int = 0,
   val maxXp: Int = 60,
-  val towerHp: Int = 1695,
-  val maxTowerHp: Int = 1695,
+  val towerHp: Int = 800,
+  val maxTowerHp: Int = 800,
   val luckPercent: Int = 1,
   val rerollCost: Int = 3,
   val rerollsThisShop: Int = 0,
   val selectedUnitTags: Set<UnitTag> = setOf(),
   val activeTraits: List<ActiveTrait> = emptyList(),
-  val xpCost: Int = 4,
+  val xpCost: Int = 60,
   val isFrozen: Boolean = false,
   val isEndlessMode: Boolean = false,
   val towerSlots: List<OwnedItem?> = List(9) { null },
@@ -142,6 +145,7 @@ data class MainMenuUiState(
   val rating: Int = 10097,
   val particlesEnabled: Boolean = true,
   val activeModeLobby: MatchMode? = null,
+  val selectedMatchMode: MatchMode = MatchMode.RANKED,
   val showShopScreen: Boolean = false,
   val showUnitTagSelection: Boolean = false,
   val showTraitSelection: Boolean = false,
@@ -162,7 +166,7 @@ data class MainMenuUiState(
   val selectedItemDetail: GameItemEntity? = null,
   val selectedPackIds: Set<String> = setOf("gen0", "myth", "holox", "advent", "flow_glow"),
   val randomPackCount: Int = 3,
-  val selectedPerkPlaceholders: List<Int> = listOf(0, 1, 2, 3),
+  val selectedPerkPlaceholders: List<Int> = emptyList(),
   val shopState: ShopUiState = ShopUiState(),
   val activePlaceholder: PlaceholderModalData? = null,
   val showQuitConfirm: Boolean = false,
@@ -194,16 +198,34 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
+  private fun calculateDailyIncome(level: Int, modifiers: TraitModifiers): Int {
+    return (40 + 5 * level + modifiers.incomeFlat).coerceAtLeast(0)
+  }
+
+  private fun xpRequiredForLevel(level: Int): Int {
+    return 56 + 4 * level
+  }
+
   fun openModeLobby(mode: MatchMode) {
+    battlePlaybackJob?.cancel()
     _uiState.update {
       it.copy(
         activeModeLobby = mode,
+        selectedMatchMode = mode,
         showUnitTagSelection = false,
         showTraitSelection = false,
         showShopScreen = false,
         showBattleScreen = false,
         showCollectionScreen = false,
         showHistoryScreen = false,
+        isYagooBossBattle = false,
+        previousRunEndReason = null,
+        playerDamageDealtToBoss = 0,
+        battleOutcome = BattleOutcome.NONE,
+        showBattleOutcomeSelector = false,
+        runEndReason = null,
+        selectedPerkPlaceholders = emptyList(),
+        shopState = ShopUiState(mode = mode),
         activePlaceholder = null,
         selectedItemDetail = null,
         showQuitConfirm = false,
@@ -295,12 +317,11 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
     val winningSlots = List(3) { Random.nextInt(selected.size) }
     val wonTraitIndices = winningSlots.map { selected[it] }
 
-    // Convert to ActiveTrait entries
+    // Convert to ActiveTrait entries for this new run (replace, do not merge prior run traits)
     val newTraits = mutableListOf<ActiveTrait>()
     for (idx in wonTraitIndices) {
       val def = TraitCatalog.ALL_TRAITS.getOrNull(idx)
       if (def != null) {
-        // Check if already active, increment stack
         val existing = newTraits.find { it.definition.id == def.id }
         if (existing != null) {
           newTraits.remove(existing)
@@ -311,23 +332,10 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
       }
     }
 
-    // Merge with existing active traits
-    val allTraits = mutableListOf<ActiveTrait>()
-    allTraits.addAll(state.shopState.activeTraits)
-    for (newTrait in newTraits) {
-      val existing = allTraits.find { it.definition.id == newTrait.definition.id }
-      if (existing != null) {
-        allTraits.remove(existing)
-        allTraits.add(ActiveTrait(newTrait.definition, existing.stackCount + newTrait.stackCount))
-      } else {
-        allTraits.add(newTrait)
-      }
-    }
-
     _uiState.update {
       it.copy(
         showTraitSelection = false,
-        shopState = it.shopState.copy(activeTraits = allTraits),
+        shopState = it.shopState.copy(activeTraits = newTraits),
       )
     }
     openShopFromLobby()
@@ -337,31 +345,34 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
     val state = _uiState.value
     val shop = state.shopState
     val modifiers = TraitModifierCalculator.calculate(shop.activeTraits)
-
+    val baseReroll = if (shop.rerollsThisShop < 15) 3 else 3 + (2 * (shop.rerollsThisShop - 14))
+    val remainingXp = (shop.maxXp - shop.xp).coerceAtLeast(1)
     _uiState.update {
       it.copy(
         shopState = shop.copy(
-          income = (shop.income + modifiers.incomeFlat).toInt(),
-          rerollCost = (shop.rerollCost * (1.0 - modifiers.rerollDiscount).coerceAtLeast(0.0)).toInt(),
-          xpCost = (shop.xpCost * (1.0 - modifiers.rerollDiscount).coerceAtLeast(0.0)).toInt(),
+          income = calculateDailyIncome(shop.level, modifiers),
+          rerollCost = (baseReroll * (1.0 - modifiers.rerollDiscount)).toInt().coerceAtLeast(1),
+          xpCost = remainingXp,
+          luckPercent = 1 + (modifiers.legendaryRateFlat * 100).toInt(),
         ),
       )
     }
   }
 
   fun openShopFromLobby() {
-    applyTraitsToShop()
     val state = _uiState.value
-    val mode = state.activeModeLobby ?: MatchMode.CASUAL
+    val mode = state.activeModeLobby ?: state.selectedMatchMode
+    val activeTraits = state.shopState.activeTraits
+    val modifiers = TraitModifierCalculator.calculate(activeTraits)
     val pool = filteredItemPool(state.items, state.selectedPackIds)
-    val offers = rollOffers(pool, count = 7)
-    val starterTower = List(9) { idx ->
-      when (idx) {
-        0 -> pool.getOrNull(0)?.let { OwnedItem(it, currentItemPrice(it.cost, 1)) }
-        1 -> pool.getOrNull(1)?.let { OwnedItem(it, currentItemPrice(it.cost, 1)) }
-        else -> null
-      }
-    }
+    val offerCount = (10 + modifiers.shopSlotsExtra).coerceIn(10, 16)
+    val offers = rollOffers(pool, count = offerCount, modifiers = modifiers, allItems = state.items)
+    val emptyTower = List<OwnedItem?>(9) { null }
+    val emptyBench = List<OwnedItem?>(6) { null }
+    val startingHearts = (5 + modifiers.startingHeartsFlat).coerceAtLeast(1)
+    val startingLevel = 1
+    val startingMaxXp = xpRequiredForLevel(startingLevel)
+    val startingRerollCost = (3 * (1.0 - modifiers.rerollDiscount)).toInt().coerceAtLeast(1)
     _uiState.update {
       it.copy(
         showUnitTagSelection = false,
@@ -380,19 +391,29 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
         shopState = ShopUiState(
           mode = mode,
           day = 1,
-          gold = 65 + state.shopState.activeTraits.fold(0) { acc, t ->
-            if (t.definition.effectType == TraitEffectType.STARTING_GOLD) {
-              acc + TraitCatalog.calculateStackedValue(t.definition, t.stackCount).toInt()
-            } else {
-              acc
-            }
-          },
-          income = (55 + TraitModifierCalculator.calculate(state.shopState.activeTraits).incomeFlat).toInt(),
+          wins = 0,
+          maxWins = 10,
+          hearts = startingHearts,
+          maxHearts = startingHearts,
+          gold = 69 + modifiers.startingGoldFlat,
+          income = calculateDailyIncome(startingLevel, modifiers),
+          level = startingLevel,
+          xp = 0,
+          maxXp = startingMaxXp,
+          towerHp = 800,
+          maxTowerHp = 800,
+          enemyMaxTowerHp = 800,
+          luckPercent = 1 + (modifiers.legendaryRateFlat * 100).toInt(),
+          rerollCost = startingRerollCost,
+          xpCost = startingMaxXp,
           rerollsThisShop = 0,
+          isFrozen = false,
+          isEndlessMode = false,
           consumableInventory = emptyList(),
           selectedUnitTags = state.shopState.selectedUnitTags,
-          activeTraits = state.shopState.activeTraits,
-          towerSlots = starterTower,
+          activeTraits = activeTraits,
+          towerSlots = emptyTower,
+          benchSlots = emptyBench,
           shopOffers = offers,
           luckyCalloutItem = offers.filterNotNull().maxByOrNull { o -> o.cost }?.name ?: "Hololive Relic",
           statusBanner = "Tap an item for details, or its price to buy.",
@@ -402,47 +423,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun enterShopFromLobby() {
-    val state = _uiState.value
-    val mode = state.activeModeLobby ?: MatchMode.CASUAL
-    val pool = filteredItemPool(state.items, state.selectedPackIds)
-    val offers = rollOffers(pool, count = 7)
-    val starterTower = List(9) { idx ->
-      when (idx) {
-        0 -> pool.getOrNull(0)?.let { OwnedItem(it, currentItemPrice(it.cost, 1)) }
-        1 -> pool.getOrNull(1)?.let { OwnedItem(it, currentItemPrice(it.cost, 1)) }
-        else -> null
-      }
-    }
-    _uiState.update {
-      it.copy(
-        showUnitTagSelection = false,
-        showTraitSelection = false,
-        showShopScreen = true,
-        showBattleScreen = false,
-        isYagooBossBattle = false,
-        previousRunEndReason = null,
-        playerDamageDealtToBoss = 0,
-        battleOutcome = BattleOutcome.NONE,
-        showBattleOutcomeSelector = false,
-        runEndReason = null,
-        activePlaceholder = null,
-        selectedItemDetail = null,
-        shopState = ShopUiState(
-          mode = mode,
-          day = 1,
-          gold = 65,
-          income = 55,
-          rerollsThisShop = 0,
-          consumableInventory = emptyList(),
-          selectedUnitTags = state.shopState.selectedUnitTags,
-          activeTraits = state.shopState.activeTraits,
-          towerSlots = starterTower,
-          shopOffers = offers,
-          luckyCalloutItem = offers.filterNotNull().maxByOrNull { o -> o.cost }?.name ?: "Hololive Relic",
-          statusBanner = "Tap an item for details, or its price to buy.",
-        ),
-      )
-    }
+    openShopFromLobby()
   }
 
   fun exitShopToLobby() {
@@ -940,7 +921,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
           val owned = shop.towerSlots[towerIdx]!!
           val item = owned.entity
           val modifiers = TraitModifierCalculator.calculate(shop.activeTraits)
-          val refund = ceil(owned.purchasePrice * 0.60 * modifiers.sellMult).toInt().coerceAtLeast(5)
+          val refund = ceil(owned.purchasePrice * 0.60 * modifiers.sellMult).toInt().coerceAtLeast(0)
           val nextTower = shop.towerSlots.toMutableList().apply { this[towerIdx] = null }
           state.copy(
             shopState = shop.copy(
@@ -955,7 +936,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
           val owned = shop.benchSlots[benchIdx]!!
           val item = owned.entity
           val modifiers = TraitModifierCalculator.calculate(shop.activeTraits)
-          val refund = ceil(owned.purchasePrice * 0.60 * modifiers.sellMult).toInt().coerceAtLeast(5)
+          val refund = ceil(owned.purchasePrice * 0.60 * modifiers.sellMult).toInt().coerceAtLeast(0)
           val nextBench = shop.benchSlots.toMutableList().apply { this[benchIdx] = null }
           state.copy(
             shopState = shop.copy(
@@ -974,24 +955,33 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
   fun rerollShop() {
     _uiState.update { state ->
       val shop = state.shopState
+      if (shop.isFrozen) {
+        return@update state.copy(
+          shopState = shop.copy(statusBanner = "Shop is frozen! Unfreeze before rerolling."),
+        )
+      }
       val modifiers = TraitModifierCalculator.calculate(shop.activeTraits)
       val baseCost = if (shop.rerollsThisShop < 15) 3 else 3 + (2 * (shop.rerollsThisShop - 14))
-      val cost = (baseCost * (1.0 - modifiers.rerollDiscount).coerceAtLeast(0.0)).toInt()
+      val cost = (baseCost * (1.0 - modifiers.rerollDiscount)).toInt().coerceAtLeast(1)
       if (shop.gold < cost) {
         return@update state.copy(
           shopState = shop.copy(statusBanner = "Need $cost Gold to reroll."),
         )
       }
       val pool = filteredItemPool(state.items, state.selectedPackIds)
-      val offers = rollOffers(pool, count = 7)
+      val offerCount = (10 + modifiers.shopSlotsExtra).coerceIn(10, 16)
+      val offers = rollOffers(pool, count = offerCount, modifiers = modifiers, allItems = state.items)
+      val nextRerolls = shop.rerollsThisShop + 1
+      val nextBaseCost = if (nextRerolls < 15) 3 else 3 + (2 * (nextRerolls - 14))
+      val nextCost = (nextBaseCost * (1.0 - modifiers.rerollDiscount)).toInt().coerceAtLeast(1)
       state.copy(
         shopState = shop.copy(
           gold = shop.gold - cost,
-          rerollsThisShop = shop.rerollsThisShop + 1,
-          isFrozen = false,
+          rerollCost = nextCost,
+          rerollsThisShop = nextRerolls,
           shopOffers = offers,
           luckyCalloutItem = offers.filterNotNull().maxByOrNull { it.cost }?.name ?: "Hololive Relic",
-          statusBanner = "Shop refreshed! Next reroll: ${(if (shop.rerollsThisShop + 1 < 15) 3 else 3 + (2 * (shop.rerollsThisShop + 1 - 14))) * (1.0 - modifiers.rerollDiscount).toInt()}G.",
+          statusBanner = "Shop refreshed! Next reroll: ${nextCost}G.",
         ),
       )
     }
@@ -1000,14 +990,11 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
   fun toggleFreezeShop() {
     _uiState.update { state ->
       val shop = state.shopState
-      val modifiers = TraitModifierCalculator.calculate(shop.activeTraits)
       val nextFrozen = !shop.isFrozen
-      // If Freeze Master trait is active, freezing doesn't cost a reroll
-      val actuallyFrozen = if (nextFrozen && modifiers.freezeFreeReroll) true else nextFrozen
       state.copy(
         shopState = shop.copy(
-          isFrozen = actuallyFrozen,
-          statusBanner = if (actuallyFrozen) "Shop offers frozen for next day." else "Shop offers unfrozen.",
+          isFrozen = nextFrozen,
+          statusBanner = if (nextFrozen) "Shop offers frozen for next day." else "Shop offers unfrozen.",
         ),
       )
     }
@@ -1017,27 +1004,25 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
     _uiState.update { state ->
       val shop = state.shopState
       val modifiers = TraitModifierCalculator.calculate(shop.activeTraits)
-      val baseXpCost = 56 + (4 * shop.level)
-      val xpCost = (baseXpCost * (1.0 - modifiers.rerollDiscount).coerceAtLeast(0.0)).toInt()
-      if (shop.gold < xpCost) {
+      val levelUpCost = (shop.maxXp - shop.xp).coerceAtLeast(1)
+      if (shop.gold < levelUpCost) {
         return@update state.copy(
-          shopState = shop.copy(statusBanner = "Need $xpCost Gold to buy XP."),
+          shopState = shop.copy(statusBanner = "Need $levelUpCost Gold to level up."),
         )
       }
-      val nextXp = shop.xp + 12
-      val leveledUp = nextXp >= shop.maxXp
-      val newLevel = if (leveledUp) shop.level + 1 else shop.level
-      val remXp = if (leveledUp) nextXp - shop.maxXp else nextXp
-      val newMaxHp = if (leveledUp) shop.maxTowerHp + 350 else shop.maxTowerHp
+      val newLevel = shop.level + 1
+      val nextMaxXp = xpRequiredForLevel(newLevel)
+      val nextIncome = calculateDailyIncome(newLevel, modifiers)
 
       state.copy(
         shopState = shop.copy(
-          gold = shop.gold - xpCost,
+          gold = shop.gold - levelUpCost,
           level = newLevel,
-          xp = remXp,
-          towerHp = newMaxHp,
-          maxTowerHp = newMaxHp,
-          statusBanner = if (leveledUp) "Tower reached Level $newLevel!" else "+12 Tower XP.",
+          xp = 0,
+          maxXp = nextMaxXp,
+          xpCost = nextMaxXp,
+          income = nextIncome,
+          statusBanner = "Tower reached Level $newLevel! Daily income: ${nextIncome}G.",
         ),
       )
     }
@@ -1046,19 +1031,34 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
   fun leaveShopNextDay() {
     _uiState.update { state ->
       val shop = state.shopState
+      val modifiers = TraitModifierCalculator.calculate(shop.activeTraits)
       val pool = filteredItemPool(state.items, state.selectedPackIds)
-      val nextOffers = if (shop.isFrozen) shop.shopOffers else rollOffers(pool, count = 7)
+      val offerCount = (10 + modifiers.shopSlotsExtra).coerceIn(10, 16)
+      val nextOffers = if (shop.isFrozen) {
+        val existing = shop.shopOffers
+        if (existing.size >= offerCount) existing else existing + List(offerCount - existing.size) { null }
+      } else {
+        rollOffers(pool, count = offerCount, modifiers = modifiers, allItems = state.items)
+      }
       val nextDay = shop.day + 1
+      val resetRerollCost = (3 * (1.0 - modifiers.rerollDiscount)).toInt().coerceAtLeast(1)
+      val awardedIncome = calculateDailyIncome(shop.level, modifiers)
+      val nextXpCost = (shop.maxXp - shop.xp).coerceAtLeast(1)
       state.copy(
         shopState = shop.copy(
           day = nextDay,
           rerollsThisShop = 0,
+          rerollCost = resetRerollCost,
+          xpCost = nextXpCost,
+          income = awardedIncome,
+          luckPercent = 1 + (modifiers.legendaryRateFlat * 100).toInt(),
           consumableInventory = emptyList(),
-          gold = shop.gold + shop.income,
+          gold = shop.gold + awardedIncome,
+          towerHp = shop.maxTowerHp,
           isFrozen = false,
           shopOffers = nextOffers,
           luckyCalloutItem = nextOffers.filterNotNull().maxByOrNull { it.cost }?.name ?: "Hololive Relic",
-          statusBanner = "Day $nextDay arrived! +${shop.income} Income Gold.",
+          statusBanner = "Day $nextDay arrived! +${awardedIncome} Income Gold.",
         ),
       )
     }
@@ -1068,10 +1068,8 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
     if (all.isEmpty()) return emptyList()
     val selectedTags = _uiState.value.shopState.selectedUnitTags
     if (selectedTags.isNotEmpty()) {
-      val tagCodes = selectedTags.map { it.code }.toSet()
       val filtered = all.filter { item ->
-        val legacyTag = item.tags
-        UnitTagCatalog.legacyTagToCode(legacyTag) in tagCodes
+        UnitTagCatalog.unitTagsForPack(item.packId, item.secondaryPackId, item.tags).any { it in selectedTags }
       }
       return filtered.ifEmpty { all }
     }
@@ -1087,20 +1085,52 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
     return filtered.ifEmpty { all }
   }
 
-  private fun rollOffers(pool: List<GameItemEntity>, count: Int): List<GameItemEntity?> {
+  private fun rollOffers(
+    pool: List<GameItemEntity>,
+    count: Int,
+    modifiers: TraitModifiers = TraitModifiers(),
+    allItems: List<GameItemEntity> = pool,
+  ): List<GameItemEntity?> {
     if (pool.isEmpty()) return List(count) { null }
-    return List(count) { pool.random() }
+    val consumablePool = pool.filter { it.itemType.equals("Consumable", ignoreCase = true) }
+      .ifEmpty { allItems.filter { it.itemType.equals("Consumable", ignoreCase = true) } }
+    val legendaryPool = pool.filter { it.rarityTierName == ItemRarityTier.THREE_CRIMSON.name }
+      .ifEmpty { pool.filter { it.rarityTierName == ItemRarityTier.TWO_PURPLE.name } }
+    val legendaryChance = (0.01 + modifiers.legendaryRateFlat).coerceIn(0.01, 0.50)
+
+    return List(count) {
+      when {
+        consumablePool.isNotEmpty() && modifiers.consumableDropRate > 0.0 && Random.nextDouble() < modifiers.consumableDropRate -> {
+          consumablePool.random()
+        }
+        legendaryPool.isNotEmpty() && Random.nextDouble() < legendaryChance -> {
+          legendaryPool.random()
+        }
+        else -> pool.random()
+      }
+    }
   }
 
   private fun currentItemPrice(baseCost: Int, day: Int): Int {
     val modifiers = TraitModifierCalculator.calculate(_uiState.value.shopState.activeTraits)
     val dayDiscount = modifiers.dayDiscount
-    val adjustedRate = 1.03 - dayDiscount
+    val adjustedRate = (1.03 - dayDiscount).coerceAtLeast(1.00)
     return ceil(baseCost * Math.pow(adjustedRate, (day - 1).coerceAtLeast(0).toDouble())).toInt()
   }
 
   fun getCurrentItemPrice(item: GameItemEntity, day: Int): Int {
     return currentItemPrice(item.cost, day)
+  }
+
+  fun cycleBattleSpeed() {
+    _liveBattle.update { current ->
+      val nextSpeed = when (current.speedMultiplier) {
+        1 -> 2
+        2 -> 4
+        else -> 1
+      }
+      current.copy(speedMultiplier = nextSpeed)
+    }
   }
 
   fun runLiveCombat() = runCombatFromShop()
@@ -1119,9 +1149,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
       return
     }
 
-    val playerSlotIndices = shop.towerSlots.mapIndexedNotNull { idx, item -> if (item != null) idx else null }
-    val playerItems = shop.towerSlots.filterNotNull()
-    if (playerItems.isEmpty()) {
+    if (shop.towerSlots.none { it != null }) {
       _uiState.update {
         it.copy(
           shopState = shop.copy(statusBanner = "Place at least one item in your tower before fighting.")
@@ -1139,44 +1167,48 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
       return
     }
 
-    val combatItems = playerItems.map { owned ->
-      BattleRunner.toCombatItem(owned, modifiers)
+    // Preserve exact 3x3 slot positions (0..8) and avoid pre-applying TraitModifiers here
+    val combatItems = List(9) { idx ->
+      shop.towerSlots.getOrNull(idx)?.let { BattleRunner.toCombatItem(it) }
     }
 
-    val enemySlotIndices = shop.enemyTowerSlots.mapIndexedNotNull { idx, item -> if (item != null) idx else null }
-    val enemyItems = when {
+    val enemyItems: List<com.example.data.combat.CombatItem?> = when {
       state.isYagooBossBattle -> EnemyTowerGenerator.generateYagooBoss(
         day = shop.day,
         level = shop.level,
-        modifiers = modifiers,
       )
-      shop.enemyTowerSlots.any { it != null } -> shop.enemyTowerSlots.filterNotNull().map {
-        EnemyTowerGenerator.toCombatItem(it, shop.day, shop.level, modifiers)
+      shop.enemyTowerSlots.any { it != null } -> List(9) { idx ->
+        shop.enemyTowerSlots.getOrNull(idx)?.let { EnemyTowerGenerator.toCombatItem(it, shop.day, shop.level) }
       }
       else -> EnemyTowerGenerator.generate(
         day = shop.day,
         level = shop.level,
         pool = state.items,
-        enemyMaxHp = shop.maxTowerHp.toDouble(),
-        modifiers = modifiers,
+        enemyMaxHp = shop.enemyMaxTowerHp.toDouble(),
       )
     }
 
-    val engine = CombatEngine()
-    val result = engine.startBattle(combatItems, enemyItems, shop.maxTowerHp.toDouble(), modifiers)
     val startPlayerMaxHp = (shop.maxTowerHp * modifiers.maxHpMult).toInt().coerceAtLeast(1).toDouble()
     val startEnemyMaxHp = shop.enemyMaxTowerHp.coerceAtLeast(1).toDouble()
-    val finalOutcome = if (result.winner == "PLAYER") BattleOutcome.VICTORY else BattleOutcome.DEFEAT
-    val goldGainFinal = if (finalOutcome == BattleOutcome.VICTORY) {
-      (result.playerGoldGained * modifiers.goldMult).toInt()
-    } else {
-      0
-    }
 
+    val engine = CombatEngine()
+    engine.beginBattle(
+      playerItems = combatItems,
+      enemyItems = enemyItems,
+      playerMaxHp = shop.maxTowerHp.toDouble(),
+      enemyMaxHp = startEnemyMaxHp,
+      mods = modifiers,
+      isBoss = state.isYagooBossBattle,
+    )
+
+    val preservedSpeed = _liveBattle.value.speedMultiplier
     _liveBattle.value = LiveBattleState(
       isActive = true,
       timerSeconds = 60,
       isOvertime = false,
+      overtimeSeconds = 0,
+      overtimeRatePercent = 1,
+      speedMultiplier = preservedSpeed,
       playerHp = startPlayerMaxHp,
       playerMaxHp = startPlayerMaxHp,
       playerBlock = 0.0,
@@ -1195,73 +1227,79 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
 
     battlePlaybackJob?.cancel()
     battlePlaybackJob = viewModelScope.launch {
-      val sorted = result.events.sortedBy { it.time }
-      val maxKeyframes = 42
-      val keyframes = if (sorted.size <= maxKeyframes) {
-        sorted
-      } else {
-        val step = sorted.size.toDouble() / (maxKeyframes - 1)
-        (0 until maxKeyframes - 1).map { i -> sorted[(i * step).toInt().coerceIn(sorted.indices)] } + sorted.last()
-      }
-
-      var lastTime = 0.0
+      val tickRealMs = 50L
+      val baseSimDelta = 0.05
       val streamedLog = mutableListOf<String>()
-      for (event in keyframes) {
-        val delayMs = if (event.time <= 0.0) {
-          110L
-        } else {
-          ((event.time - lastTime) * 350.0).toLong().coerceIn(90L, 240L)
-        }
-        delay(delayMs)
-        lastTime = event.time
+      var seenEventCount = engine.getEvents().size
 
-        val line = "T${event.time.toInt().toString().padStart(2, '0')}s [${if (event.side == 0) "P" else "E"}] ${event.message}"
-        streamedLog.add(line)
+      while (!engine.isFinished && engine.currentElapsed < 1000.0) {
+        delay(tickRealMs)
+        val speed = _liveBattle.value.speedMultiplier.coerceIn(1, 4)
+        engine.step(baseSimDelta * speed)
 
-        val mappedPlayerSlot = if (event.side == 0 && event.slot >= 0) {
-          playerSlotIndices.getOrNull(event.slot) ?: event.slot.takeIf { it in 0..8 }
+        val allEvents = engine.getEvents()
+        val newEvents = if (allEvents.size > seenEventCount) {
+          allEvents.subList(seenEventCount, allEvents.size).also {
+            seenEventCount = allEvents.size
+          }
         } else {
-          null
+          emptyList()
         }
-        val mappedEnemySlot = if (event.side == 1 && event.slot >= 0) {
-          if (state.isYagooBossBattle) event.slot.takeIf { it in 0..8 }
-          else enemySlotIndices.getOrNull(event.slot) ?: event.slot.takeIf { it in 0..8 }
-        } else {
-          null
+
+        for (event in newEvents) {
+          val line = "T${event.time.toInt().toString().padStart(2, '0')}s [${if (event.side == 0) "P" else "E"}] ${event.message}"
+          streamedLog.add(line)
         }
+
+        val lastPlayerEvent = newEvents.lastOrNull { it.side == 0 && it.slot in 0..8 }
+        val lastEnemyEvent = newEvents.lastOrNull { it.side == 1 && it.slot in 0..8 }
+        val latestActionEvent = newEvents.lastOrNull { it.type != "start" } ?: newEvents.lastOrNull()
+
+        val pSnap = engine.getTowerSnapshot(0)
+        val eSnap = engine.getTowerSnapshot(1)
+        val elapsedSec = engine.currentElapsed
+        val isOt = engine.isInOvertime
+        val elapsedWhole = kotlin.math.floor(elapsedSec + 1e-6).toInt()
+        val countdownSec = (60 - elapsedWhole).coerceIn(1, 60)
+        val otSec = if (isOt) kotlin.math.max(0, kotlin.math.floor(elapsedSec - 60.0 + 1e-6).toInt()) else 0
+        val otRate = engine.currentOvertimeRatePercent.toInt()
 
         _liveBattle.update { battle ->
-          val isOvertime = event.time > 60.0
-          val timerSeconds = if (isOvertime) {
-            60 - (event.time - 60.0).toInt()
-          } else {
-            (60.0 - event.time).coerceAtLeast(0.0).toInt()
-          }
           battle.copy(
-            timerSeconds = timerSeconds,
-            isOvertime = isOvertime,
-            playerHp = event.playerHp,
-            playerMaxHp = event.playerMaxHp.coerceAtLeast(1.0),
-            playerBlock = event.playerBlock,
-            playerAilments = event.playerAilments,
-            enemyHp = event.enemyHp,
-            enemyMaxHp = event.enemyMaxHp.coerceAtLeast(1.0),
-            enemyBlock = event.enemyBlock,
-            enemyAilments = event.enemyAilments,
-            activePlayerSlot = mappedPlayerSlot,
-            activeEnemySlot = mappedEnemySlot,
-            playerPulseId = if (mappedPlayerSlot != null) battle.playerPulseId + 1 else battle.playerPulseId,
-            enemyPulseId = if (mappedEnemySlot != null) battle.enemyPulseId + 1 else battle.enemyPulseId,
-            lastActionLabel = event.message,
+            timerSeconds = countdownSec,
+            isOvertime = isOt,
+            overtimeSeconds = otSec,
+            overtimeRatePercent = otRate,
+            playerHp = pSnap.hp,
+            playerMaxHp = pSnap.maxHp.coerceAtLeast(1.0),
+            playerBlock = pSnap.block,
+            playerAilments = pSnap.ailments,
+            enemyHp = eSnap.hp,
+            enemyMaxHp = eSnap.maxHp.coerceAtLeast(1.0),
+            enemyBlock = eSnap.block,
+            enemyAilments = eSnap.ailments,
+            activePlayerSlot = lastPlayerEvent?.slot,
+            activeEnemySlot = lastEnemyEvent?.slot,
+            playerPulseId = if (lastPlayerEvent != null) battle.playerPulseId + 1 else battle.playerPulseId,
+            enemyPulseId = if (lastEnemyEvent != null) battle.enemyPulseId + 1 else battle.enemyPulseId,
+            lastActionLabel = latestActionEvent?.message ?: battle.lastActionLabel,
             battleLog = streamedLog.takeLast(80),
           )
         }
       }
 
-      delay(220L)
+      delay(180L)
 
-      val endP = result.initialPlayerSnapshot
-      val endE = result.initialEnemySnapshot
+      val result = engine.finalizeBattle()
+      val finalOutcome = if (result.winner == "PLAYER") BattleOutcome.VICTORY else BattleOutcome.DEFEAT
+      val goldGainFinal = if (finalOutcome == BattleOutcome.VICTORY) {
+        (result.playerGoldGained * modifiers.goldMult).toInt()
+      } else {
+        0
+      }
+
+      val endP = result.finalPlayerSnapshot
+      val endE = result.finalEnemySnapshot
       _liveBattle.update { battle ->
         battle.copy(
           isActive = false,
@@ -1294,15 +1332,34 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
         val nextXp = latestShop.xp + xpGain
         var newLevel = latestShop.level
         var remXp = nextXp
-        var newMaxHp = latestShop.maxTowerHp
-        var leveledUp = false
-        while (remXp >= newLevel * 4 + 56) {
-          remXp -= (newLevel * 4 + 56)
+        while (remXp >= xpRequiredForLevel(newLevel)) {
+          remXp -= xpRequiredForLevel(newLevel)
           newLevel++
-          leveledUp = true
-          newMaxHp += 350
         }
-        newMaxHp = result.newMaxTowerHp.coerceAtLeast(newMaxHp)
+        val newMaxXp = xpRequiredForLevel(newLevel)
+        val newMaxHp = (latestShop.maxTowerHp + result.playerMaxHpDelta).coerceAtLeast(1)
+        val newIncome = calculateDailyIncome(newLevel, latestMods)
+        val newXpCost = (newMaxXp - remXp).coerceAtLeast(1)
+
+        val updatedTowerSlots = latestShop.towerSlots.mapIndexed { idx, owned ->
+          if (owned == null) {
+            null
+          } else {
+            val slotBonuses = result.permanentBonusesBySlot[idx]
+            val slotAddedTypes = result.addedTypesBySlot[idx]
+            if (slotBonuses.isNullOrEmpty() && slotAddedTypes.isNullOrEmpty()) {
+              owned
+            } else {
+              val mergedBonuses = owned.permanentBonusStats.toMutableMap()
+              slotBonuses?.forEach { (stat, value) -> mergedBonuses[stat] = value }
+              val mergedTypes = (owned.addedItemTypes + (slotAddedTypes ?: emptyList())).distinct()
+              owned.copy(
+                permanentBonusStats = mergedBonuses,
+                addedItemTypes = mergedTypes,
+              )
+            }
+          }
+        }
 
         val nextWins = if (!latest.isYagooBossBattle && result.winner == "PLAYER") {
           if (latestShop.isEndlessMode) latestShop.wins + 1 else (latestShop.wins + 1).coerceAtMost(latestShop.maxWins)
@@ -1330,9 +1387,12 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
             gold = latestShop.gold + goldGain,
             xp = remXp,
             level = newLevel,
-            maxXp = if (leveledUp) newLevel * 4 + 56 else latestShop.maxXp,
+            maxXp = newMaxXp,
+            xpCost = newXpCost,
+            income = newIncome,
             towerHp = newMaxHp,
             maxTowerHp = newMaxHp,
+            towerSlots = updatedTowerSlots,
             wins = nextWins,
             hearts = nextHearts,
             statusBanner = "${result.winner} in ${result.durationSeconds.toInt()}s.",

@@ -55,6 +55,7 @@ data class CombatItem(
     var temporaryBonusStats: MutableMap<String, Double> = mutableMapOf(),
     var permanentBonusStats: MutableMap<String, Double> = mutableMapOf(),
     var addedItemTypes: MutableList<String> = mutableListOf(),
+    var attackTimestamps: MutableList<Double> = mutableListOf(),
 ) {
     val allItemTypes: List<String>
         get() = (itemTypes + addedItemTypes).distinct()
@@ -113,10 +114,15 @@ data class BattleResult(
     val battleLog: List<String>,
     val playerGoldGained: Int,
     val permanentBonuses: Map<String, Map<String, Double>>,
+    val permanentBonusesBySlot: Map<Int, Map<String, Double>> = emptyMap(),
+    val addedTypesBySlot: Map<Int, List<String>> = emptyMap(),
     val events: List<CombatEvent> = emptyList(),
     val initialPlayerSnapshot: TowerSnapshot? = null,
     val initialEnemySnapshot: TowerSnapshot? = null,
+    val finalPlayerSnapshot: TowerSnapshot? = null,
+    val finalEnemySnapshot: TowerSnapshot? = null,
     val newMaxTowerHp: Int = 0,
+    val playerMaxHpDelta: Int = 0,
     val xpGained: Int = 0,
 )
 
@@ -141,7 +147,7 @@ data class CombatEvent(
 fun clamp01(v: Double): Double = max(0.0, min(1.0, v))
 
 fun rollCrit(chancePercent: Double): Boolean {
-    val c = clamp01(chancePercent.coerceIn(0.0, 100.0)) / 100.0
+    val c = clamp01(chancePercent / 100.0)
     return Random.nextDouble() < c
 }
 
