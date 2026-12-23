@@ -137,7 +137,7 @@ class ItemRepository(
             name.contains("Fuwawa") || name.contains("Mococo") -> "advent" to null
           else -> "justice" to null
         }
-        else -> "gen0" to null
+        else -> "unassigned" to null
       }
     }
 
