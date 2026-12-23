@@ -827,4 +827,26 @@ class CombatEngineTest {
     assertEquals(5, result.playerGoldGained)
   }
 
+
+  @Test
+  fun `overtime is not forcibly finalized at one thousand seconds`() {
+    val engine = CombatEngine()
+    fun shieldedStartItem(name: String) = item(name, damage = 0.0, cooldown = 999.0).copy(
+      ability = CombatAbility(
+        effectType = "on_trigger_gain_block",
+        trigger = "battle_start",
+        extra = mapOf("block_bonus" to 10_000_000.0),
+      )
+    )
+
+    val result = engine.startBattle(
+      listOf(shieldedStartItem("player_overtime_shield")),
+      listOf(shieldedStartItem("enemy_overtime_shield")),
+      playerMaxHp = 1000.0,
+      enemyMaxHp = 1000.0,
+    )
+
+    assertTrue("Expected genuine overtime resolution after 1,000s, got ${result.durationSeconds}", result.durationSeconds > 1000.0)
+  }
+
 }
