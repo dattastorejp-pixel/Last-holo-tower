@@ -511,6 +511,8 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun returnToShopFromBattle() {
+    val current = _uiState.value
+    if (!current.isYagooBossBattle || _liveBattle.value.isActive || current.battleOutcome == BattleOutcome.NONE) return
     battlePlaybackJob?.cancel()
     _liveBattle.update { it.copy(isActive = false, activePlayerSlot = null, activeEnemySlot = null) }
     _uiState.update { state ->
@@ -1071,7 +1073,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
       val filtered = all.filter { item ->
         UnitTagCatalog.unitTagsForPack(item.packId, item.secondaryPackId, item.tags).any { it in selectedTags }
       }
-      return filtered.ifEmpty { all }
+      return filtered
     }
     val filtered = if (selectedPackIds.isEmpty()) {
       all
@@ -1082,7 +1084,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
           ("alum" in selectedPackIds && item.isAlumni)
       }
     }
-    return filtered.ifEmpty { all }
+    return filtered
   }
 
   private fun rollOffers(
@@ -1093,7 +1095,6 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
   ): List<GameItemEntity?> {
     if (pool.isEmpty()) return List(count) { null }
     val consumablePool = pool.filter { it.itemType.equals("Consumable", ignoreCase = true) }
-      .ifEmpty { allItems.filter { it.itemType.equals("Consumable", ignoreCase = true) } }
     val legendaryPool = pool.filter { it.rarityTierName == ItemRarityTier.THREE_CRIMSON.name }
       .ifEmpty { pool.filter { it.rarityTierName == ItemRarityTier.TWO_PURPLE.name } }
     val legendaryChance = (0.01 + modifiers.legendaryRateFlat).coerceIn(0.01, 0.50)
@@ -1232,7 +1233,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
       val streamedLog = mutableListOf<String>()
       var seenEventCount = engine.getEvents().size
 
-      while (!engine.isFinished && engine.currentElapsed < 1000.0) {
+      while (!engine.isFinished) {
         delay(tickRealMs)
         val speed = _liveBattle.value.speedMultiplier.coerceIn(1, 4)
         engine.step(baseSimDelta * speed)
