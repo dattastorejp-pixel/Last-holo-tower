@@ -793,7 +793,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
       val nextBonuses = target.permanentBonusStats.toMutableMap().apply {
         bonuses.forEach { (key, amount) -> this[key] = (this[key] ?: 0.0) + amount }
       }
-      val addedTypeMatch = Regex("""(?i)(?:add|give)\\s+item\\s+type\\s*:?\\s*([a-z]+)|(?:add|give)\\s+(?:an?\\s+)?([a-z]+)\\s+(?:item\\s+)?type""").find(consumableText)
+      val addedTypeMatch = Regex("""(?i)(?:add|give)\s+item\s+type\s*:?\s*([a-z]+)|(?:add|give)\s+(?:an?\s+)?([a-z]+)\s+(?:item\s+)?type""").find(consumableText)
       val addedType = addedTypeMatch?.groupValues?.drop(1)?.firstOrNull { it.isNotBlank() }
       val nextAddedTypes = (target.addedItemTypes + listOfNotNull(addedType)).distinct()
       targetSlots[resolvedIdx] = target.copy(
