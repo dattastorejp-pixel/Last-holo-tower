@@ -190,6 +190,64 @@ class DesignBibleRulesTest {
   }
 
   @Test
+  fun `catalogue IDs remain stable when CSV rows are inserted or reordered`() {
+    val header = "Name,Damage,Cooldown,Charge,Crit,Multicast,Poison,Burn,Bleed,Shock,Shield,Heal,Lifesteal,Tags,Item Type,Cost,Ability,Ability Trigger,Ability Data JSON,Rarity"
+    fun row(name: String) = (listOf(name) + List(12) { "" } + listOf("JP GEN0", "Weapon", "10", "")).joinToString(",")
+
+    val original = ItemRepository.parseCsvText("$header\n${row("Stable Alpha")}")
+    val reordered = ItemRepository.parseCsvText("$header\n${row("New Row")}\n${row("Stable Alpha")}")
+
+    assertEquals(original.single().id, reordered.last().id)
+    assertEquals(reordered.size, reordered.map { it.id }.toSet().size)
+  }
+
+  @Test
+  fun `consumables apply every described stat and added item type`() {
+    val vm = newViewModel()
+    vm.openShopFromLobby()
+
+    val targetEntity = GameItemEntity(
+      id = 9001,
+      name = "Target Mascot",
+      drawableKey = "target_mascot",
+      tags = "JP GEN0",
+      packId = "gen0",
+      itemType = "Mascot",
+      cost = 10,
+      ability = "",
+      rarityTierName = "COMMON",
+    )
+    val consumableEntity = GameItemEntity(
+      id = 9002,
+      name = "Asacoco Type Elixir",
+      drawableKey = "asacoco_consumable",
+      tags = "JP GEN4",
+      packId = "gen4",
+      itemType = "Consumable",
+      cost = 20,
+      ability = "Give +3 Burn and Bleed and Add Item Type: Magic",
+      rarityTierName = "COMMON",
+    )
+    val shop = vm.uiState.value.shopState.copy(
+      towerSlots = listOf(com.example.data.db.OwnedItem(targetEntity, 10)) + List(8) { null },
+      consumableInventory = listOf(com.example.data.db.OwnedItem(consumableEntity, 20)),
+    )
+    val field = vm.javaClass.getDeclaredField("_uiState")
+    field.isAccessible = true
+    @Suppress("UNCHECKED_CAST")
+    val stateFlow = field.get(vm) as kotlinx.coroutines.flow.MutableStateFlow<MainMenuUiState>
+    stateFlow.value = stateFlow.value.copy(shopState = shop)
+
+    vm.applyConsumable(0, 0)
+
+    val updated = vm.uiState.value.shopState.towerSlots[0]!!
+    assertEquals(3.0, updated.permanentBonusStats["burn"] ?: 0.0, 0.001)
+    assertEquals(3.0, updated.permanentBonusStats["bleed"] ?: 0.0, 0.001)
+    assertTrue("Magic should be added as a permanent item type", "Magic" in updated.addedItemTypes)
+    assertTrue(vm.uiState.value.shopState.consumableInventory.isEmpty())
+  }
+
+  @Test
   fun `starting new run resets prior traits, mode, hearts, wins, and board`() {
     val vm = newViewModel()
     vm.openModeLobby(MatchMode.CASUAL)
