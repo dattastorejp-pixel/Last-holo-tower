@@ -115,7 +115,7 @@ class ItemRepository(
           name.contains("Calliope") || name.contains("Kiara") || name.contains("Ina") ||
             name.contains("Gura") || name.contains("Amelia") -> "myth" to null
           name.contains("IRyS") || name.contains("Fauna") || name.contains("Kronii") ||
-            name.contains("Mumei") || name.contains("Baelz") -> "council" to "promise"
+            name.contains("Mumei") || name.contains("Baelz") -> "council" to null
           name.contains("Shiori") || name.contains("Bijou") || name.contains("Nerissa") ||
             name.contains("Fuwawa") || name.contains("Mococo") -> "advent" to null
           else -> "justice" to null
