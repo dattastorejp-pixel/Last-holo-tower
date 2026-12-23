@@ -266,6 +266,18 @@ class DesignBibleRulesTest {
     }.map { it.name }
 
     assertTrue("Unmapped catalogue abilities: $unresolved", unresolved.isEmpty())
+    val invalidTriggers = items.filter { it.abilityTrigger !in setOf("on_activate", "battle_start", "battle_end", "battle_win", "battle_lose") }
+      .map { it.name to it.abilityTrigger }
+    assertTrue("Invalid catalogue ability triggers: $invalidTriggers", invalidTriggers.isEmpty())
+
+    val byName = items.associateBy { it.name }
+    assertEquals("left_magic_enemy_poison", CombatAbilityData.fromEntity(byName["Garlic Spellbook (Shion)"]!!)!!.effectType)
+    assertEquals("left_magic_enemy_poison", CombatAbilityData.fromEntity(byName["Ninomae Ina'nis's Tentacle Tome (Ina)"]!!)!!.effectType)
+    assertEquals("heal_per_enemy_poison", CombatAbilityData.fromEntity(byName["Nurse's Choco Syrup (Choco)"]!!)!!.effectType)
+    assertEquals("heal_per_enemy_poison", CombatAbilityData.fromEntity(byName["Koyori's Lab Flask (Koyori)"]!!)!!.effectType)
+    assertEquals("heal_if_adjacent_type", CombatAbilityData.fromEntity(byName["Moona Hoshinova's Moonlight Mascot (Moona)"]!!)!!.effectType)
+    assertEquals(6.0, CombatAbilityData.fromEntity(byName["Nurse's Choco Syrup (Choco)"]!!)!!.extra["maximum_heal"].toString().toDouble(), 0.001)
+    assertTrue("Koyori's healing has no specified cap", "maximum_heal" !in CombatAbilityData.fromEntity(byName["Koyori's Lab Flask (Koyori)"]!!)!!.extra)
   }
 
   @Test
