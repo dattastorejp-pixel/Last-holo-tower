@@ -446,6 +446,7 @@ fun ShopScreen(
         shop = shop,
         compact = compact,
         onTapBenchSlot = { idx -> viewModel.tapBenchSlot(idx) },
+        onApplyConsumable = { idx -> viewModel.applyConsumable(idx, shop.selectedTowerIndex ?: 0, true) },
         onSellSelected = { viewModel.sellSelectedItem() },
         modifier = Modifier
           .align(Alignment.BottomStart)
@@ -700,6 +701,7 @@ private fun ShopBottomDockTray(
   shop: ShopUiState,
   compact: Boolean,
   onTapBenchSlot: (Int) -> Unit,
+  onApplyConsumable: (Int) -> Unit,
   onSellSelected: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -800,111 +802,95 @@ private fun ShopBottomDockTray(
         }
       }
 
-      // 6 Pale Ice-Blue Bench Slots with EmptySlotStarOutline
-      Row(
+      // 6 Pale Ice-Blue Bench Slots (+ optional consumables strip)
+      Column(
         modifier = Modifier.weight(1f),
-        horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
       ) {
-        shop.benchSlots.forEachIndexed { idx, item ->
-          val isSelected = shop.selectedBenchIndex == idx
-          Box(
-            modifier = Modifier
-              .weight(1f)
-              .minimumInteractiveComponentSize()
-              .height(if (compact) 34.dp else 39.dp)
-              .clip(RoundedCornerShape(7.dp))
-              .background(if (isSelected) Color(0xFFDFF4FF) else Color(0xFFF2F7FD))
-              .border(
-                width = if (isSelected) 2.dp else 1.2.dp,
-                color = if (isSelected) HoloCyanBright else Color(0xFFAECAE4),
-                shape = RoundedCornerShape(7.dp),
-              )
-              .clickable { onTapBenchSlot(idx) }
-              .testTag("bench_slot_$idx"),
-            contentAlignment = Alignment.Center,
-          ) {
-            if (item != null) {
-              val entity = item.entity
-              Image(
-                painter = painterResource(id = ItemDrawableRegistry.resIdFor(entity.drawableKey)),
-                contentDescription = entity.name,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                  .fillMaxSize()
-                  .padding(2.dp),
-              )
-            } else {
-              EmptySlotStarOutline(modifier = Modifier.size(if (compact) 15.dp else 17.dp))
-            }
-          }
-        }
-
-        // Consumable inventory chips
-        if (shop.consumableInventory.isNotEmpty()) {
-          Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(top = if (compact) 8.dp else 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
-          ) {
-            Text(
-              text = "CONSUMABLES",
-              style = MaterialTheme.typography.labelSmall.copy(
-                color = Color(0xFF64748B),
-                fontWeight = FontWeight.Bold,
-              ),
-            )
-            shop.consumableInventory.forEachIndexed { idx, owned ->
-              val entity = owned.entity
-              Box(
-                modifier = Modifier
-                  .minimumInteractiveComponentSize()
-                  .height(if (compact) 32.dp else 38.dp)
-                  .aspectRatio(1f)
-                  .shadow(2.dp, RoundedCornerShape(8.dp))
-                  .clip(RoundedCornerShape(8.dp))
-                  .background(
-                    Brush.verticalGradient(listOf(Color(0xFFFFFBEB), Color(0xFFF6D98B)))
-                  )
-                  .border(1.5.dp, ExpoGoldMid, RoundedCornerShape(8.dp))
-                  .clickable {
-                    viewModel.applyConsumable(idx, 0, true)
-                  }
-                  .testTag("consumable_$idx"),
-                contentAlignment = Alignment.Center,
-              ) {
-                Column(
-                  horizontalAlignment = Alignment.CenterHorizontally,
-                  verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                  Image(
-                    painter = painterResource(id = ItemDrawableRegistry.resIdFor(entity.drawableKey)),
-                    contentDescription = entity.name,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(if (compact) 18.dp else 22.dp),
-                  )
-                  Text(
-                    text = entity.name,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                      color = Color(0xFF4B2804),
-                      fontWeight = FontWeight.Bold,
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                  )
-                  Text(
-                    text = "${owned.purchasePrice}G",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                      color = Color(0xFF78350F),
-                      fontSize = if (compact) 7.sp else 8.sp,
-                    ),
-                  )
-                }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 4.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          shop.benchSlots.forEachIndexed { idx, item ->
+            val isSelected = shop.selectedBenchIndex == idx
+            Box(
+              modifier = Modifier
+                .weight(1f)
+                .minimumInteractiveComponentSize()
+                .height(if (compact) 34.dp else 39.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(if (isSelected) Color(0xFFDFF4FF) else Color(0xFFF2F7FD))
+                .border(
+                  width = if (isSelected) 2.dp else 1.2.dp,
+                  color = if (isSelected) HoloCyanBright else Color(0xFFAECAE4),
+                  shape = RoundedCornerShape(7.dp),
+                )
+                .clickable { onTapBenchSlot(idx) }
+                .testTag("bench_slot_$idx"),
+              contentAlignment = Alignment.Center,
+            ) {
+              if (item != null) {
+                val entity = item.entity
+                Image(
+                  painter = painterResource(id = ItemDrawableRegistry.resIdFor(entity.drawableKey)),
+                  contentDescription = entity.name,
+                  contentScale = ContentScale.Fit,
+                  modifier = Modifier
+                    .fillMaxSize()
+                    .padding(2.dp),
+                )
+              } else {
+                EmptySlotStarOutline(modifier = Modifier.size(if (compact) 15.dp else 17.dp))
               }
             }
           }
         }
+
+        if (shop.consumableInventory.isNotEmpty()) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            shop.consumableInventory.forEachIndexed { idx, owned ->
+              val entity = owned.entity
+              Row(
+                modifier = Modifier
+                  .minimumInteractiveComponentSize()
+                  .shadow(2.dp, RoundedCornerShape(8.dp))
+                  .clip(RoundedCornerShape(8.dp))
+                  .background(
+                    Brush.verticalGradient(listOf(Color(0xFFFFFBEB), Color(0xFFF6D98B))),
+                  )
+                  .border(1.2.dp, ExpoGoldMid, RoundedCornerShape(8.dp))
+                  .clickable { onApplyConsumable(idx) }
+                  .padding(horizontal = 6.dp, vertical = 2.dp)
+                  .testTag("consumable_$idx"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+              ) {
+                Image(
+                  painter = painterResource(id = ItemDrawableRegistry.resIdFor(entity.drawableKey)),
+                  contentDescription = entity.name,
+                  contentScale = ContentScale.Fit,
+                  modifier = Modifier.size(if (compact) 14.dp else 16.dp),
+                )
+                Text(
+                  text = entity.name,
+                  style = MaterialTheme.typography.labelSmall.copy(
+                    color = Color(0xFF4B2804),
+                    fontSize = if (compact) 7.sp else 8.sp,
+                    fontWeight = FontWeight.Bold,
+                  ),
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            }
+          }
+        }
+      }
 
       // Winged Dynamic Pink SELL button using ornate winged Expo frame (crisp & layered cleanly above dock frame)
       Box(

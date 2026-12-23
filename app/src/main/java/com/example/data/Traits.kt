@@ -602,7 +602,7 @@ object TraitCatalog {
             }
             StackRule.FLAT -> trait.baseValue + (stackCount - 1)
             StackRule.UNIQUE -> trait.baseValue
-            StackRule.EXPONENTIAL -> trait.baseValue * Math.pow(1.5, stackCount - 1)
+            StackRule.EXPONENTIAL -> trait.baseValue * Math.pow(1.5, (stackCount - 1).toDouble())
         }
     }
     

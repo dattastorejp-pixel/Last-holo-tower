@@ -12,14 +12,16 @@ import com.example.data.MatchMode
 import com.example.data.OshiCrestPreset
 import com.example.data.ServerRegion
 import com.example.data.TraitCatalog
+import com.example.data.TraitEffectType
 import com.example.data.TraitModifierCalculator
 import com.example.data.TraitModifiers
 import com.example.data.UnitTag
 import com.example.data.UnitTagCatalog
 import com.example.data.db.GameItemEntity
-import com.example.data.db.OwnedItem
 import com.example.data.db.HoloTowerDatabase
+import com.example.data.db.ItemDrawableRegistry
 import com.example.data.db.ItemRepository
+import com.example.data.db.OwnedItem
 import com.example.data.combat.BattleRunner
 import com.example.data.combat.BattleRunner.BattleOutcomeDelta
 import com.example.data.combat.CombatEngine
@@ -201,6 +203,8 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
     _uiState.update {
       it.copy(
         activeModeLobby = null,
+        showUnitTagSelection = false,
+        showTraitSelection = false,
         showShopScreen = false,
         activePlaceholder = null,
       )
@@ -346,6 +350,8 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
     }
     _uiState.update {
       it.copy(
+        showUnitTagSelection = false,
+        showTraitSelection = false,
         showShopScreen = true,
         showBattleScreen = false,
         isYagooBossBattle = false,
@@ -361,9 +367,11 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
           mode = mode,
           day = 1,
           gold = 65 + state.shopState.activeTraits.fold(0) { acc, t ->
-            acc + TraitCatalog.calculateStackedValue(t.definition, t.stackCount).toInt()
-              .takeIf { t.definition.effectType == com.example.data.TraitEffectType.STARTING_GOLD }
-              ?: 0
+            if (t.definition.effectType == TraitEffectType.STARTING_GOLD) {
+              acc + TraitCatalog.calculateStackedValue(t.definition, t.stackCount).toInt()
+            } else {
+              acc
+            }
           },
           income = (55 + TraitModifierCalculator.calculate(state.shopState.activeTraits).incomeFlat).toInt(),
           rerollsThisShop = 0,
@@ -449,6 +457,19 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
       pool = pool,
       enemyMaxHp = shop.maxTowerHp.toDouble(),
     )
+    val enemyEntities: List<GameItemEntity?> = List(9) { idx ->
+      enemyItems.getOrNull(idx)?.let { ci ->
+        pool.firstOrNull { it.drawableKey == ci.itemId }
+      }
+    }
+
+    _liveBattle.value = LiveBattleState(
+      isActive = false,
+      playerHp = shop.maxTowerHp.toDouble(),
+      playerMaxHp = shop.maxTowerHp.toDouble(),
+      enemyHp = shop.maxTowerHp.toDouble(),
+      enemyMaxHp = shop.maxTowerHp.toDouble(),
+    )
 
     _uiState.update {
       it.copy(
@@ -462,7 +483,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
         activePlaceholder = null,
         selectedItemDetail = null,
         shopState = shop.copy(
-          enemyTowerSlots = enemyItems,
+          enemyTowerSlots = enemyEntities,
           enemyMaxTowerHp = shop.maxTowerHp,
         ),
       )
@@ -682,17 +703,16 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
       if (item.itemType.lowercase() == "consumable") {
         val nextConsumables = shop.consumableInventory + ownedItem
         val nextOffers = shop.shopOffers.toMutableList().apply { this[offerIndex] = null }
-        state.copy(
+        return@update state.copy(
           shopState = shop.copy(
             gold = shop.gold - price,
             consumableInventory = nextConsumables,
             shopOffers = nextOffers,
             selectedTowerIndex = null,
             selectedBenchIndex = null,
-            statusBanner = "Purchased ${item.name} (consumable). Tap it in the consumable tray to apply.",
+            statusBanner = "Purchased ${item.name} (consumable). Tap it to apply.",
           ),
         )
-        return@update state
       }
 
       val nextTower = shop.towerSlots.toMutableList()
@@ -713,6 +733,52 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
           selectedTowerIndex = null,
           selectedBenchIndex = null,
           statusBanner = "Placed ${item.name} into ${if (emptyTowerIdx != -1) "Tower slot ${emptyTowerIdx + 1}" else "Bench"}.",
+        ),
+      )
+    }
+  }
+
+  fun applyConsumable(consumableIdx: Int, targetSlotIdx: Int, applyToTower: Boolean = true) {
+    _uiState.update { state ->
+      val shop = state.shopState
+      val consumable = shop.consumableInventory.getOrNull(consumableIdx) ?: return@update state
+      val targetSlots = (if (applyToTower) shop.towerSlots else shop.benchSlots).toMutableList()
+      val resolvedIdx = when {
+        targetSlotIdx in targetSlots.indices && targetSlots[targetSlotIdx] != null -> targetSlotIdx
+        else -> targetSlots.indexOfFirst { it != null }
+      }
+      if (resolvedIdx == -1) {
+        return@update state.copy(
+          shopState = shop.copy(
+            statusBanner = "Place an item in your ${if (applyToTower) "Tower" else "Bench"} before using ${consumable.entity.name}.",
+          ),
+        )
+      }
+      val target = targetSlots[resolvedIdx]!!
+      val cEntity = consumable.entity
+      val statKey = when {
+        (cEntity.shield ?: 0) > 0 -> "shield"
+        (cEntity.heal ?: 0) > 0 -> "heal"
+        (cEntity.crit ?: 0) > 0 -> "crit"
+        else -> "damage"
+      }
+      val bonusAmt = when (statKey) {
+        "shield" -> (cEntity.shield ?: 5).toDouble()
+        "heal" -> (cEntity.heal ?: 5).toDouble()
+        "crit" -> (cEntity.crit ?: 5).toDouble()
+        else -> (cEntity.damage ?: 5).coerceAtLeast(1).toDouble()
+      }
+      val nextBonuses = target.permanentBonusStats.toMutableMap().apply {
+        this[statKey] = (this[statKey] ?: 0.0) + bonusAmt
+      }
+      targetSlots[resolvedIdx] = target.copy(permanentBonusStats = nextBonuses)
+      val nextConsumables = shop.consumableInventory.toMutableList().apply { removeAt(consumableIdx) }
+      state.copy(
+        shopState = shop.copy(
+          towerSlots = if (applyToTower) targetSlots else shop.towerSlots,
+          benchSlots = if (applyToTower) shop.benchSlots else targetSlots,
+          consumableInventory = nextConsumables,
+          statusBanner = "Applied ${cEntity.name}: +${bonusAmt.toInt()} $statKey to ${target.entity.name}.",
         ),
       )
     }
@@ -978,7 +1044,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
 
   private fun filteredItemPool(all: List<GameItemEntity>, selectedPackIds: Set<String>): List<GameItemEntity> {
     if (all.isEmpty()) return emptyList()
-    val selectedTags = shopState.selectedUnitTags
+    val selectedTags = _uiState.value.shopState.selectedUnitTags
     if (selectedTags.isNotEmpty()) {
       val tagCodes = selectedTags.map { it.code }.toSet()
       val filtered = all.filter { item ->
@@ -1005,7 +1071,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
   }
 
   private fun currentItemPrice(baseCost: Int, day: Int): Int {
-    val modifiers = TraitModifierCalculator.calculate(shopState.activeTraits)
+    val modifiers = TraitModifierCalculator.calculate(_uiState.value.shopState.activeTraits)
     val dayDiscount = modifiers.dayDiscount
     val adjustedRate = 1.03 - dayDiscount
     return ceil(baseCost * Math.pow(adjustedRate, (day - 1).coerceAtLeast(0).toDouble())).toInt()
@@ -1014,6 +1080,8 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
   fun getCurrentItemPrice(item: GameItemEntity, day: Int): Int {
     return currentItemPrice(item.cost, day)
   }
+
+  fun runLiveCombat() = runCombatFromShop()
 
   fun runCombatFromShop() {
     val state = _uiState.value
@@ -1052,13 +1120,23 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
       BattleRunner.toCombatItem(owned, modifiers)
     }
 
-    val enemyItems = EnemyTowerGenerator.generate(
-      day = shop.day,
-      level = shop.level,
-      pool = state.items,
-      enemyMaxHp = shop.maxTowerHp.toDouble(),
-      modifiers = modifiers,
-    )
+    val enemyItems = when {
+      state.isYagooBossBattle -> EnemyTowerGenerator.generateYagooBoss(
+        day = shop.day,
+        level = shop.level,
+        modifiers = modifiers,
+      )
+      shop.enemyTowerSlots.any { it != null } -> shop.enemyTowerSlots.filterNotNull().map {
+        EnemyTowerGenerator.toCombatItem(it, shop.day, shop.level, modifiers)
+      }
+      else -> EnemyTowerGenerator.generate(
+        day = shop.day,
+        level = shop.level,
+        pool = state.items,
+        enemyMaxHp = shop.maxTowerHp.toDouble(),
+        modifiers = modifiers,
+      )
+    }
 
     val engine = CombatEngine()
     val result = engine.startBattle(combatItems, enemyItems, shop.maxTowerHp.toDouble())
@@ -1093,9 +1171,9 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
 
         _liveBattle.update { battle ->
           val updatedLog = battle.battleLog + listOf("T${event.time.toInt().toString().padStart(3, '0')}s [${if (event.side == 0) "P" else "E"}] ${event.message}")
-          val timerSeconds = (60 - event.time).coerceAtLeast(0).toInt()
+          val timerSeconds = (60.0 - event.time).coerceAtLeast(0.0).toInt()
           val isOvertime = event.time > 60.0
-          it.copy(
+          battle.copy(
             timerSeconds = timerSeconds,
             isOvertime = isOvertime,
             battleLog = updatedLog.takeLast(20),
@@ -1141,15 +1219,19 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
         }
         newMaxHp = result.newMaxTowerHp.coerceAtLeast(newMaxHp)
 
-        val nextWins = if (result.winner == "PLAYER") {
+        val nextWins = if (!state.isYagooBossBattle && result.winner == "PLAYER") {
           if (shop.isEndlessMode) shop.wins + 1 else (shop.wins + 1).coerceAtMost(shop.maxWins)
-        } else shop.wins
+        } else {
+          shop.wins
+        }
 
-        val nextHearts = if (result.winner == "ENEMY") (shop.hearts - 1).coerceAtLeast(0) else shop.hearts
+        val nextHearts = if (!state.isYagooBossBattle && result.winner == "ENEMY") {
+          (shop.hearts - 1).coerceAtLeast(0)
+        } else {
+          shop.hearts
+        }
 
-        val isEndlessUnlocked = !shop.isEndlessMode && nextWins >= shop.maxWins
-
-        it.copy(
+        state.copy(
           showBattleScreen = true,
           battleOutcome = when (result.winner) {
             "PLAYER" -> BattleOutcome.VICTORY
@@ -1167,15 +1249,6 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
             statusBanner = "${result.winner} in ${result.durationSeconds.toInt()}s.",
           ),
         )
-      }
-
-      if (isEndlessUnlocked) {
-        _uiState.update {
-          it.copy(
-            runEndReason = RunEndReason.TEN_WINS,
-            battleOutcome = BattleOutcome.NONE,
-          )
-        }
       }
     }
   }

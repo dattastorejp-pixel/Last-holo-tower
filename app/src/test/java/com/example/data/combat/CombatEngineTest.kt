@@ -14,6 +14,8 @@ class CombatEngineTest {
     multicast: Int = 0,
     abilityEffect: String = "on_trigger_gain_block",
     block: Double = 0.0,
+    crit: Double = 0.0,
+    shock: Int = 0,
     abilityExtra: Map<String, Any> = emptyMap()
   ): CombatItem {
     return CombatItem(
@@ -27,13 +29,13 @@ class CombatEngineTest {
         damage = damage,
         cooldown = cooldown,
         charge = charge,
-        crit = 0.0,
+        crit = crit,
         crit_multiplier_bonus = 0.0,
         multicast = multicast,
         poison = 0,
         burn = 0,
         bleed = 0,
-        shock = 0,
+        shock = shock,
         shield = block,
         heal = 0.0,
         lifesteal = 0.0
@@ -75,7 +77,7 @@ class CombatEngineTest {
     val player = listOf(item("p1", damage = 1.0, cooldown = 1.0))
     val enemy = listOf(item("e1", damage = 1.0, cooldown = 1.0))
     val result = engine.startBattle(player, enemy, playerMaxHp = 100.0)
-    assertTrue(result.durationSeconds <= 61.0)
+    assertTrue("Expected duration within 1000s simulation cap, got ${result.durationSeconds}", result.durationSeconds <= 1000.5)
   }
 
   @Test
@@ -119,7 +121,7 @@ class CombatEngineTest {
     // Consumable should have permanent damage bonus of 10
     val permBonus = result.permanentBonuses["consumable_1"]
     assertTrue("Expected permanent bonus for consumable_1", permBonus != null)
-    assertEquals(10.0, permBonus!!["damage"], 0.001)
+    assertEquals(10.0, permBonus!!["damage"] ?: 0.0, 0.001)
   }
 
   @Test

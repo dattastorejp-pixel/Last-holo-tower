@@ -2,6 +2,7 @@ package com.example.data.combat
 
 import com.example.data.TraitModifiers
 import com.example.data.db.GameItemEntity
+import kotlin.math.max
 import kotlin.random.Random
 
 object EnemyTowerGenerator {
@@ -14,7 +15,7 @@ object EnemyTowerGenerator {
         modifiers: TraitModifiers = TraitModifiers(),
     ): List<CombatItem> {
         val eligible = pool.filter { it.itemType.lowercase() != "consumable" }
-        if (eligible.isEmpty()) return List(9) { null }
+        if (eligible.isEmpty()) return emptyList()
 
         val items = mutableListOf<CombatItem>()
         for (slot in 0 until 9) {
@@ -59,7 +60,7 @@ object EnemyTowerGenerator {
         return List(9) { boss.copy() }
     }
 
-    private fun toCombatItem(entity: GameItemEntity, day: Int, level: Int, modifiers: TraitModifiers): CombatItem {
+    fun toCombatItem(entity: GameItemEntity, day: Int, level: Int, modifiers: TraitModifiers): CombatItem {
         val stats = parseStats(entity, modifiers)
         val ability = parseAbility(entity)
         val charges = entity.charge ?: -1
@@ -68,8 +69,8 @@ object EnemyTowerGenerator {
         if (entity.itemType.lowercase() == "consumable") {
             abilityExtra = abilityExtra + mapOf(
                 "target" to "self",
-                "stat_name" to entity.ability.takeIf { it.contains("damage", ignoreCase = true) } ?: "damage",
-                "amount" to (entity.damage ?: 5.0).toString(),
+                "stat_name" to (entity.ability.takeIf { it.contains("damage", ignoreCase = true) } ?: "damage"),
+                "amount" to (entity.damage ?: 5).toDouble().toString(),
                 "duration" to "permanent"
             )
         }
@@ -96,18 +97,18 @@ object EnemyTowerGenerator {
 
     private fun parseStats(entity: GameItemEntity, modifiers: TraitModifiers): CombatStats {
         return CombatStats(
-            damage = (entity.damage ?: 0.0) * modifiers.enemyDamageMult,
+            damage = (entity.damage ?: 0).toDouble() * modifiers.enemyDamageMult,
             cooldown = (entity.cooldown ?: 1.0).coerceAtLeast(1.0),
             charge = entity.charge ?: -1,
-            crit = entity.crit ?: 0.0,
+            crit = (entity.crit ?: 0).toDouble(),
             multicast = entity.multicast ?: 0,
             poison = entity.poison ?: 0,
             burn = entity.burn ?: 0,
             bleed = entity.bleed ?: 0,
             shock = entity.shock ?: 0,
-            shield = entity.shield ?: 0.0,
-            heal = entity.heal ?: 0.0,
-            lifesteal = entity.lifesteal ?: 0.0
+            shield = (entity.shield ?: 0).toDouble(),
+            heal = (entity.heal ?: 0).toDouble(),
+            lifesteal = (entity.lifesteal ?: 0).toDouble()
         )
     }
 

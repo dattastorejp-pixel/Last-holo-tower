@@ -1,23 +1,20 @@
 package com.example.data.combat
 
 import com.example.data.TraitModifiers
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
-
-data class TowerSnapshot(
-    val hp: Double,
-    val maxHp: Double,
-    val block: Double,
-    val ailments: Map<String, Int>,
-)
+import kotlin.random.Random
 
 class CombatEngine {
 
-    private const val BATTLE_SECONDS = 60.0
-    private const val STEP_SECONDS = 0.01
-    private const val MAX_CHAIN_BUDGET = 10_000
+    companion object {
+        private const val BATTLE_SECONDS = 60.0
+        private const val STEP_SECONDS = 0.01
+        private const val MAX_CHAIN_BUDGET = 10_000
+    }
 
     private var elapsed = 0.0
     private var nextAilmentTick = 1.0
@@ -78,7 +75,7 @@ class CombatEngine {
             permanentBonuses = towers[0].items
                 .filterNotNull()
                 .associate { it.itemId to it.permanentBonusStats.toMap() }
-                .filter { it.second.isNotEmpty() },
+                .filter { it.value.isNotEmpty() },
             events = events,
             initialPlayerSnapshot = snapshots[0],
             initialEnemySnapshot = snapshots[1],
@@ -286,7 +283,7 @@ class CombatEngine {
                 addBonus(item, "damage", bonus, item.ability.duration)
             }
         } else {
-            if (abilityType == "chance_self_burn_on_non_crit" && Random.nextDouble() * 100.0 < item.ability.extra["chance_percent"]?.toString()?.toDoubleOrNull() ?: 5.0) {
+            if (abilityType == "chance_self_burn_on_non_crit" && Random.nextDouble() * 100.0 < (item.ability.extra["chance_percent"]?.toString()?.toDoubleOrNull() ?: 5.0)) {
                 addAilment(side, Ailment.BURN, item.ability.extra["burn"]?.toString()?.toIntOrNull() ?: 1)
             }
         }
@@ -631,7 +628,7 @@ class CombatEngine {
         if (maxHpBonus != null) {
             changeMaxHp(side, maxHpBonus)
         }
-        val permanentBuffs = item.ability.extra["permanent_buffs"] as? Map<*, *> ?: emptyMap()
+        val permanentBuffs = item.ability.extra["permanent_buffs"] as? Map<*, *> ?: emptyMap<Any?, Any?>()
         for ((statName, amount) in permanentBuffs) {
             addBonus(item, statName.toString(), amount.toString().toDoubleOrNull() ?: 0.0, "permanent")
         }
@@ -676,7 +673,7 @@ class CombatEngine {
     private data class ChainBranch(val side: Int, val sourceSlot: Int, val targetSlot: Int)
 
     private fun resolveChainTargets(side: Int, sourceSlot: Int, sourceItem: CombatItem) {
-        val rawTargets = sourceItem.ability.extra["chain_targets"] as? List<*> ?: emptyList()
+        val rawTargets = sourceItem.ability.extra["chain_targets"] as? List<*> ?: emptyList<Any?>()
         val targets = mutableListOf<Int>()
         for (raw in rawTargets) {
             var targetSlot = -1
@@ -743,12 +740,12 @@ class CombatEngine {
     }
 
     private fun conditionsPass(ability: CombatAbility, tower: TowerCombatState, sourceSlot: Int): Boolean {
-        val conditions = ability.extra["conditions"] as? List<*> ?: emptyList()
+        val conditions = ability.extra["conditions"] as? List<*> ?: emptyList<Any?>()
         if (conditions.isEmpty()) return true
         val logic = (ability.extra["logic"] as? String ?: "AND").uppercase()
         var matches = 0
         for (raw in conditions) {
-            val cond = raw as? Map<*, *> ?: emptyMap()
+            val cond = raw as? Map<*, *> ?: emptyMap<Any?, Any?>()
             var result = conditionMatches(cond, tower, sourceSlot)
             if (cond["negate"] == true) result = !result
             if (result) {
@@ -781,7 +778,7 @@ class CombatEngine {
             return compare(src.triggerCount.toDouble(), cond["operator"] as? String ?: ">=", cond["trigger_count"].toString().toDouble())
         }
 
-        val positions = resolvePositions(cond["position"] ?: cond["target"] ?: "self", sourceSlot)
+        val positions = resolvePositions((cond["position"] ?: cond["target"] ?: "self").toString(), sourceSlot)
 
         if (cond.containsKey("tower_stat")) {
             val statName = cond["tower_stat"].toString()
@@ -816,9 +813,9 @@ class CombatEngine {
             val item = tower.items[targetSlot] ?: continue
             val types = item.allItemTypes
             if (cond.containsKey("item_type") && !types.contains(cond["item_type"].toString())) continue
-            val allTypes = (cond["item_types_all"] as? List<*> ?: emptyList())
+            val allTypes = (cond["item_types_all"] as? List<*> ?: emptyList<Any?>())
             if (allTypes.any { !types.contains(it.toString()) }) continue
-            val anyTypes = (cond["item_types_any"] as? List<*> ?: emptyList())
+            val anyTypes = (cond["item_types_any"] as? List<*> ?: emptyList<Any?>())
             if (anyTypes.isNotEmpty() && !anyTypes.any { types.contains(it.toString()) }) continue
             if (cond.containsKey("unit_tag") && item.unitTag != cond["unit_tag"].toString()) continue
             if (cond.containsKey("stat")) {
@@ -891,8 +888,8 @@ class CombatEngine {
             ">=" -> actual >= expected
             "<" -> actual < expected
             "<=" -> actual <= expected
-            "==", "=" -> (actual - expected).absolute < 0.0001
-            "!=" -> (actual - expected).absolute >= 0.0001
+            "==", "=" -> abs(actual - expected) < 0.0001
+            "!=" -> abs(actual - expected) >= 0.0001
             else -> false
         }
     }
@@ -903,7 +900,7 @@ class CombatEngine {
 
     fun getTowerSnapshot(side: Int): TowerSnapshot {
         if (side < 0 || side >= towers.size) {
-            return TowerSnapshot(0, 0, 0, emptyMap())
+            return TowerSnapshot(0.0, 0.0, 0.0, emptyMap())
         }
         val tower = towers[side]
         return TowerSnapshot(

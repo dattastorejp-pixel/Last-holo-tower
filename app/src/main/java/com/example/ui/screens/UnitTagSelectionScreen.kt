@@ -13,16 +13,21 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +46,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -95,6 +101,9 @@ fun UnitTagSelectionScreen(
         .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.displayCutout))
         .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
+      val compactHeight = maxHeight < 420.dp
+      val tagChipHeight = if (compactHeight) 40.dp else 48.dp
+
       Column(modifier = Modifier.fillMaxSize()) {
         // Header
         Row(
@@ -113,7 +122,7 @@ fun UnitTagSelectionScreen(
             contentAlignment = Alignment.Center,
           ) {
             Icon(
-              imageVector = Icons.Default.ArrowBack,
+              imageVector = Icons.AutoMirrored.Filled.ArrowBack,
               contentDescription = "Back",
               tint = Color.White,
               modifier = Modifier.size(24.dp),
@@ -152,14 +161,11 @@ fun UnitTagSelectionScreen(
         Spacer(modifier = Modifier.height(16.dp))
 
         // Tag selection grid (4 columns)
-        val compactHeight = maxHeight < 420.dp
-        val tagChipHeight = if (compactHeight) 40.dp else 48.dp
-
         Column(
           modifier = Modifier
             .weight(1f)
             .fillMaxWidth()
-            .verticalScroll(androidx.compose.foundation.rememberScrollState()),
+            .verticalScroll(rememberScrollState()),
         ) {
           UnitTagCatalog.allTags.chunked(4).forEach { row ->
             Row(
@@ -182,7 +188,7 @@ fun UnitTagSelectionScreen(
                       if (isSelected) {
                         Brush.verticalGradient(listOf(Color(0xFF1E4D8B), Color(0xFF3B82F6)))
                       } else {
-                        Color(0xFF1E293B)
+                        Brush.verticalGradient(listOf(Color(0xFF1E293B), Color(0xFF1E293B)))
                       }
                     )
                     .border(
@@ -210,9 +216,9 @@ fun UnitTagSelectionScreen(
                         color = if (isSelected) Color.White else Color(0xFFE2E8F0),
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = if (tag.displayName.length > 10) 10.sp else 12.sp,
-                        maxLines = 1,
-                        overflow = androidx.compose.foundation.layout.TextOverflow.Ellipsis,
                       ),
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
                     )
                     if (isSelected) {
                       Icon(
@@ -236,6 +242,7 @@ fun UnitTagSelectionScreen(
           modifier = Modifier
             .fillMaxWidth()
             .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(12.dp))
             .clickable(enabled = canProceed, onClick = {
               viewModel.openTraitSelection()
             })
@@ -244,7 +251,7 @@ fun UnitTagSelectionScreen(
               if (canProceed) {
                 Brush.verticalGradient(listOf(Color(0xFF36D399), Color(0xFF10B981)))
               } else {
-                Color(0xFF475569)
+                Brush.verticalGradient(listOf(Color(0xFF475569), Color(0xFF475569)))
               }
             )
             .border(

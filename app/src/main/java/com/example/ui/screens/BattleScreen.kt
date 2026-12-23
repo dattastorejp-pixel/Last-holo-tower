@@ -32,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,14 +48,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
-import com.example.data.db.GameItemEntity
 import com.example.data.db.OwnedItem
-import com.example.data.db.ItemDrawableRegistry
 import com.example.ui.BattleOutcome
+import com.example.ui.LiveBattleState
 import com.example.ui.MainMenuUiState
 import com.example.ui.MainMenuViewModel
 import com.example.ui.components.SharedTowerColumn
@@ -285,7 +287,7 @@ fun BattleScreen(
           ),
       ) {
         // Live battle overlay (timer, HP bars, ailments, log)
-        val live = viewModel.liveBattle.value
+        val live by viewModel.liveBattle.collectAsStateWithLifecycle()
         if (live.isActive) {
           LiveBattleOverlay(
             live = live,
@@ -294,14 +296,13 @@ fun BattleScreen(
         }
 
         if (outcome == BattleOutcome.NONE) {
-        if (outcome == BattleOutcome.NONE) {
           ExpoImageButton(
             resId = R.drawable.img_btn_battle_fight,
             contentDescription = "Fight!",
             aspectRatio = 467f / 184f,
             height = if (compact) 54.dp else 66.dp,
             testTag = "battle_fight_button",
-            enabled = shop.towerSlots.any { it != null } && outcome == BattleOutcome.NONE && !viewModel.liveBattle.value.isActive,
+            enabled = shop.towerSlots.any { it != null } && !live.isActive,
             onClick = { viewModel.runLiveCombat() },
             modifier = Modifier.align(Alignment.Center),
           )
@@ -378,8 +379,9 @@ fun BattleScreen(
 
       // RIGHT ENEMY TOWER: mirrored SharedTowerColumn (same exact size & baseline, PERK only, no DAY banner)
       val enemySlots = shop.enemyTowerSlots
+      val enemyOwnedSlots = enemySlots.map { entity -> entity?.let { OwnedItem(it, it.cost) } }
       SharedTowerColumn(
-        towerSlots = enemySlots,
+        towerSlots = enemyOwnedSlots,
         selectedTowerIndex = null,
         towerHp = if (outcome == BattleOutcome.VICTORY) 0 else shop.enemyMaxTowerHp,
         maxTowerHp = shop.enemyMaxTowerHp,

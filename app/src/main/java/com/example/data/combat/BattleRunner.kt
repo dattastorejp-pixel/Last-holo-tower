@@ -21,8 +21,8 @@ object BattleRunner {
         val battleLog: List<String>,
         val durationSeconds: Double,
         val events: List<CombatEvent>,
-        val initialPlayerSnapshot: CombatEngine.TowerSnapshot?,
-        val initialEnemySnapshot: CombatEngine.TowerSnapshot?,
+        val initialPlayerSnapshot: TowerSnapshot?,
+        val initialEnemySnapshot: TowerSnapshot?,
         val newMaxTowerHpFromEngine: Int,
     )
 
@@ -63,7 +63,7 @@ object BattleRunner {
         var goldChange = (result.playerGoldGained * modifiers.goldMult).toInt()
         var xpGained = when (outcome) {
             BattleOutcome.VICTORY -> (15 * modifiers.xpMult).toInt()
-            BattleOutcome.DEFEAT -> (11 * modifiers.xpMult).toInt()
+            BattleOutcome.DEFEAT, BattleOutcome.NONE -> (11 * modifiers.xpMult).toInt()
         }
         var heartsChange = 0
         var newMaxTowerHp = currentMaxTowerHp
@@ -72,7 +72,7 @@ object BattleRunner {
             BattleOutcome.VICTORY -> {
                 goldChange = goldChange.coerceAtLeast(0)
             }
-            BattleOutcome.DEFEAT -> {
+            BattleOutcome.DEFEAT, BattleOutcome.NONE -> {
                 heartsChange = -1
                 goldChange = 0
             }
@@ -109,19 +109,19 @@ object BattleRunner {
     fun toCombatItem(owned: OwnedItem, modifiers: TraitModifiers = TraitModifiers()): CombatItem {
         val entity = owned.entity
         val baseStats = CombatStats(
-            damage = (entity.damage ?: 0.0) * modifiers.damageMult,
+            damage = (entity.damage ?: 0).toDouble() * modifiers.damageMult,
             cooldown = (entity.cooldown ?: 1.0) * modifiers.cooldownMult * modifiers.weaponCooldownMult,
             charge = entity.charge ?: -1,
-            crit = (entity.crit ?: 0.0) + modifiers.critChanceFlat,
+            crit = (entity.crit ?: 0).toDouble() + modifiers.critChanceFlat,
             crit_multiplier_bonus = modifiers.critDamageMult - 2.0,
             multicast = entity.multicast ?: 0,
             poison = entity.poison ?: 0,
             burn = entity.burn ?: 0,
             bleed = entity.bleed ?: 0,
             shock = entity.shock ?: 0,
-            shield = (entity.shield ?: 0.0) + modifiers.shieldFlat,
-            heal = (entity.heal ?: 0.0) + modifiers.foodHealFlat,
-            lifesteal = entity.lifesteal ?: 0.0,
+            shield = (entity.shield ?: 0).toDouble() + modifiers.shieldFlat,
+            heal = (entity.heal ?: 0).toDouble() + modifiers.foodHealFlat,
+            lifesteal = (entity.lifesteal ?: 0).toDouble(),
         )
 
         val ability = CombatAbility(

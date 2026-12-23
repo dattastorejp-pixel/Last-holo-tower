@@ -37,18 +37,18 @@ object UnitTagCatalog {
    */
   fun fromLegacyTag(legacyTag: String): UnitTag? {
     return when (legacyTag) {
-      "JP GEN0" -> JP_GEN0
-      "JP GEN1" -> JP_GEN1
-      "JP GEN2" -> JP_GEN2
-      "JP GEN3" -> JP_GEN3
-      "JP GEN4" -> JP_GEN4
-      "JP GEN5" -> JP_GEN5
-      "JP GAMERS" -> JP_GAMERS
-      "JP holoX" -> JP_GEN6  // Map holoX to Gen 6 as closest equivalent
-      "ReGLOSS" -> DEV_IS_RG
-      "FLOW GLOW" -> DEV_IS_FG
-      "EN" -> EN_GEN1  // Legacy EN maps to Gen 1
-      "ID" -> ID_GEN1  // Legacy ID maps to Gen 1
+      "JP GEN0" -> UnitTag.JP_GEN0
+      "JP GEN1" -> UnitTag.JP_GEN1
+      "JP GEN2" -> UnitTag.JP_GEN2
+      "JP GEN3" -> UnitTag.JP_GEN3
+      "JP GEN4" -> UnitTag.JP_GEN4
+      "JP GEN5" -> UnitTag.JP_GEN5
+      "JP GAMERS" -> UnitTag.JP_GAMERS
+      "JP holoX" -> UnitTag.JP_GEN6  // Map holoX to Gen 6 as closest equivalent
+      "ReGLOSS" -> UnitTag.DEV_IS_RG
+      "FLOW GLOW" -> UnitTag.DEV_IS_FG
+      "EN" -> UnitTag.EN_GEN1  // Legacy EN maps to Gen 1
+      "ID" -> UnitTag.ID_GEN1  // Legacy ID maps to Gen 1
       "ASOBI MAWARITAI" -> null  // No direct equivalent
       else -> null
     }

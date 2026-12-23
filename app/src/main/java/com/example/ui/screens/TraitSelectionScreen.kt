@@ -13,18 +13,23 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.SlotMachine
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -96,12 +101,15 @@ fun TraitSelectionScreen(
         .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.displayCutout))
         .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
+      val compactHeight = maxHeight < 420.dp
+      val chipHeight = if (compactHeight) 40.dp else 48.dp
+
       Column(modifier = Modifier.fillMaxSize()) {
         // Header
         Row(
           modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 16.dp),
+            .padding(bottom = if (compactHeight) 8.dp else 16.dp),
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -114,7 +122,7 @@ fun TraitSelectionScreen(
             contentAlignment = Alignment.Center,
           ) {
             Icon(
-              imageVector = Icons.Default.ArrowBack,
+              imageVector = Icons.AutoMirrored.Filled.ArrowBack,
               contentDescription = "Back",
               tint = Color.White,
               modifier = Modifier.size(24.dp),
@@ -150,14 +158,14 @@ fun TraitSelectionScreen(
           maxLines = 2,
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(if (compactHeight) 8.dp else 16.dp))
 
         // Trait candidates grid (5 columns)
         Column(
           modifier = Modifier
             .weight(1f)
             .fillMaxWidth()
-            .verticalScroll(androidx.compose.foundation.rememberScrollState()),
+            .verticalScroll(rememberScrollState()),
         ) {
           (0 until 20).chunked(5).forEach { row ->
             Row(
@@ -170,7 +178,7 @@ fun TraitSelectionScreen(
                   modifier = Modifier
                     .weight(1f)
                     .minimumInteractiveComponentSize()
-                    .height(48.dp)
+                    .height(chipHeight)
                     .clip(RoundedCornerShape(10.dp))
                     .clickable {
                       viewModel.togglePerkPlaceholder(idx)
@@ -180,7 +188,7 @@ fun TraitSelectionScreen(
                       if (isSelected) {
                         Brush.verticalGradient(listOf(Color(0xFF1E4D8B), Color(0xFF3B82F6)))
                       } else {
-                        Color(0xFF1E293B)
+                        Brush.verticalGradient(listOf(Color(0xFF1E293B), Color(0xFF1E293B)))
                       }
                     )
                     .border(
@@ -207,8 +215,8 @@ fun TraitSelectionScreen(
                         color = if (isSelected) Color.White else Color(0xFFE2E8F0),
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 11.sp,
-                        maxLines = 1,
                       ),
+                      maxLines = 1,
                     )
                     if (isSelected) {
                       Icon(
@@ -232,17 +240,16 @@ fun TraitSelectionScreen(
           modifier = Modifier
             .fillMaxWidth()
             .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(12.dp))
             .clickable(enabled = canSpin, onClick = {
-              // Spin 3 slots and apply traits
-              val winningSlots = List(3) { Random.nextInt(20) }
-              viewModel.openShopFromLobby()
+              viewModel.spinTraitSlots()
             })
             .testTag("trait_spin_button")
             .background(
               if (canSpin) {
                 Brush.verticalGradient(listOf(Color(0xFFFBBF24), Color(0xFFD97706)))
               } else {
-                Color(0xFF475569)
+                Brush.verticalGradient(listOf(Color(0xFF475569), Color(0xFF475569)))
               }
             )
             .border(
@@ -258,7 +265,7 @@ fun TraitSelectionScreen(
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Icon(
-              imageVector = Icons.Default.SlotMachine,
+              imageVector = Icons.Filled.Refresh,
               contentDescription = "Spin",
               tint = Color.White,
               modifier = Modifier.size(20.dp),
