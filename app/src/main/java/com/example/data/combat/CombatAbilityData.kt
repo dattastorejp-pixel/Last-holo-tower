@@ -108,7 +108,9 @@ object CombatAbilityData {
         when (effect) {
             "heal_per_enemy_poison" -> {
                 extra["heal_per_stack"] = Regex("""\+(\d+)\s+per poison""").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 2.0
-                extra["maximum_heal"] = Regex("""max\s*\+?(\d+)""").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 6.0
+                Regex("""max\s*\+?(\d+)""").find(text)?.groupValues?.get(1)?.toDoubleOrNull()?.let {
+                    extra["maximum_heal"] = it
+                }
             }
             "left_magic_enemy_poison" -> extra["enemy_poison"] = amount
             "enemy_poison_ramp_and_chance_self_poison" -> {
