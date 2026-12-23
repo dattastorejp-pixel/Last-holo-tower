@@ -29,6 +29,9 @@ data class GameItemEntity(
   val cost: Int,
   val ability: String,
   val rarityTierName: String,
+  val abilityTrigger: String = "on_activate",
+  val abilityDataJson: String = "",
+
 ) {
   val rarityTier: ItemRarityTier
     get() = ItemRarityTier.entries.firstOrNull { it.name == rarityTierName }
