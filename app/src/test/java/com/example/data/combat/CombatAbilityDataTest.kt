@@ -80,6 +80,17 @@ class CombatAbilityDataTest {
     }
 
     @Test
+    fun `Miko non-critical wording resolves to chance based self Burn`() {
+        val ability = CombatAbilityData.fromLegacyDescription(
+            "Have 5% to burn 1 to self if atk is not crit."
+        )
+
+        assertEquals("chance_self_burn_on_non_crit", ability.effectType)
+        assertEquals(5.0, ability.extra["chance_percent"])
+        assertEquals(1, ability.extra["burn"])
+    }
+
+    @Test
     fun `charge increase can target adjacent items of a specified type`() {
         val ability = CombatAbilityData.fromLegacyDescription(
             "On trigger: Give +1 Charge to adjacent Mascot items."
