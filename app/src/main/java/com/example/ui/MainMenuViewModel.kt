@@ -1604,6 +1604,27 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
     toggleTraitCandidate(tileIndex)
   }
 
+  fun randomizeUnitTags() {
+    val allTags = UnitTag.entries.toList()
+    val count = kotlin.random.Random.nextInt(UnitTagCatalog.minTags, UnitTagCatalog.maxTags + 1)
+      .coerceAtMost(allTags.size)
+    val picked = allTags.shuffled().take(count).toSet()
+    _uiState.update { state ->
+      state.copy(
+        shopState = state.shopState.copy(selectedUnitTags = picked),
+      )
+    }
+  }
+
+  fun randomizeTraitCandidates() {
+    val picked = (0 until 20).shuffled().take(15)
+    _uiState.update { state ->
+      state.copy(
+        selectedPerkPlaceholders = picked,
+      )
+    }
+  }
+
   fun openPerkModal() {
     _uiState.update { state ->
       state.copy(

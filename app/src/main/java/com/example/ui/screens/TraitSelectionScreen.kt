@@ -159,6 +159,25 @@ fun TraitSelectionScreen(
               fontWeight = FontWeight.ExtraBold,
             ),
           )
+
+          Spacer(modifier = Modifier.weight(1f))
+
+          Box(
+            modifier = Modifier
+              .clip(RoundedCornerShape(10.dp))
+              .background(Color(0xFF1E4D8B))
+              .border(1.dp, Color(0xFF60A5FA), RoundedCornerShape(10.dp))
+              .clickable { viewModel.randomizeTraitCandidates() }
+              .padding(horizontal = 12.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+          ) {
+            Text(
+              text = "Random",
+              color = Color.White,
+              fontSize = 12.sp,
+              fontWeight = FontWeight.Bold,
+            )
+          }
         }
 
         // Instruction
