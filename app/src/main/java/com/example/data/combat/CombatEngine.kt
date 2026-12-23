@@ -1158,6 +1158,7 @@ class CombatEngine {
                     "damage" -> stats.damage
                     "cooldown" -> stats.cooldown
                     "crit" -> stats.crit
+                    "crit_resistance" -> stats.critResistance
                     "multicast" -> stats.multicast.toDouble()
                     "poison" -> stats.poison.toDouble()
                     "burn" -> stats.burn.toDouble()
