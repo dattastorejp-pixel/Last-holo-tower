@@ -175,19 +175,18 @@ class DesignBibleRulesTest {
   }
 
   @Test
-  fun `all 17 UnitTags map cleanly to seeded item pools`() = runBlocking {
+  fun `each catalogue item resolves to at most one fixed UnitTag`() = runBlocking {
     val app = ApplicationProvider.getApplicationContext<Application>()
     val db = HoloTowerDatabase.getInstance(app)
     val repo = ItemRepository(db.itemDao(), app)
     repo.ensureSeeded()
     val allItems = repo.allItems.first()
 
-    val mappedTags = allItems.flatMap {
-      UnitTagCatalog.unitTagsForPack(it.packId, it.secondaryPackId, it.tags)
-    }.toSet()
-
-    val missing = UnitTag.values().filter { it !in mappedTags }
-    assertTrue("Expected all 17 UnitTags to have items, missing: $missing", missing.isEmpty())
+    val duplicateAssignments = allItems.mapNotNull { item ->
+      val tags = UnitTagCatalog.unitTagsForPack(item.packId, item.secondaryPackId, item.tags)
+      item.name.takeIf { tags.size > 1 }
+    }
+    assertTrue("Items must never be duplicated across Unit Tag pools: $duplicateAssignments", duplicateAssignments.isEmpty())
   }
 
   @Test
