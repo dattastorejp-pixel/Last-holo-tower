@@ -41,7 +41,7 @@ object CombatAbilityData {
         val text = description.lowercase()
         if (text.isBlank()) return CombatAbility(effectType = "none", trigger = trigger)
 
-        val amount = Regex("""(?:\\+|gain\\s+|give\\s+)(\\d+)""", RegexOption.IGNORE_CASE)
+        val amount = Regex("""(?:\+|gain\s+|give\s+)(\d+)""", RegexOption.IGNORE_CASE)
             .find(text)?.groupValues?.get(1)?.toIntOrNull() ?: 1
         val itemType = listOf("mascot", "magic", "weapon", "gear", "food")
             .firstOrNull { text.contains(it) }
@@ -106,12 +106,12 @@ object CombatAbilityData {
         if (itemType != null) extra["required_item_type"] = itemType
         when (effect) {
             "heal_per_enemy_poison" -> {
-                extra["heal_per_stack"] = Regex("""\\+(\\d+)\\s+per poison""").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 2.0
-                extra["maximum_heal"] = Regex("""max\\s*\\+?(\\d+)""").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 6.0
+                extra["heal_per_stack"] = Regex("""\+(\d+)\s+per poison""").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 2.0
+                extra["maximum_heal"] = Regex("""max\s*\+?(\d+)""").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 6.0
             }
             "left_magic_enemy_poison" -> extra["enemy_poison"] = amount
             "enemy_poison_ramp_and_chance_self_poison" -> {
-                extra["self_poison_chance_percent"] = Regex("""(\\d+)\\s*%""").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 30.0
+                extra["self_poison_chance_percent"] = Regex("""(\d+)\s*%""").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 30.0
                 extra["self_poison"] = 1
             }
             "flat_self_poison" -> extra["poison"] = amount
@@ -168,14 +168,14 @@ object CombatAbilityData {
             "random_enemy_ailment" -> extra["amount"] = amount
             "self_damage_on_crit" -> extra["damage_bonus"] = amount
             "chance_self_burn_on_non_crit" -> {
-                extra["chance_percent"] = Regex("""(\\d+)\\s*%""").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 5.0
+                extra["chance_percent"] = Regex("""(\d+)\s*%""").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 5.0
                 extra["burn"] = 1
             }
             "buff_item_above_crit_chance" -> extra["crit_chance_bonus"] = amount
             "self_lifesteal_ramp" -> extra["lifesteal_bonus_each_trigger"] = amount
             "gain_gold" -> extra["gold"] = amount
             "on_trigger_gain_block" -> extra["block_bonus"] = amount
-            "reduce_own_remaining_cooldown" -> extra["cooldown_reduction"] = Regex("""(\\d+(?:\\.\\d+)?)s""").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.3
+            "reduce_own_remaining_cooldown" -> extra["cooldown_reduction"] = Regex("""(\d+(?:\.\d+)?)s""").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.3
             "burn_per_adjacent_tag" -> {
                 extra["unit_tag"] = "JP: Gen 4"
                 extra["burn_per_matching_item"] = amount
