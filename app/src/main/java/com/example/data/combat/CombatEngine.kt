@@ -474,6 +474,57 @@ class CombatEngine {
                 val perMatch = item.ability.extra["shield_per_matching_item"]?.toString()?.toIntOrNull() ?: 2
                 towers[ownSide].block += matching * perMatch
             }
+            "gain_block_if_position_type", "gain_block_if_adjacent_type" -> {
+                towers[ownSide].block += item.ability.extra["block"]?.toString()?.toDoubleOrNull() ?: 1.0
+            }
+            "gain_stat_if_position_type", "gain_self_stat" -> {
+                val statName = item.ability.extra["stat_name"]?.toString() ?: "damage"
+                val amount = item.ability.extra["amount"]?.toString()?.toDoubleOrNull() ?: 1.0
+                addBonus(item, statName, amount, item.ability.duration)
+            }
+            "gain_stat_per_adjacent_type" -> {
+                val requiredType = item.ability.extra["required_item_type"]?.toString() ?: "Weapon"
+                val matching = resolvePositions("adjacent", slot).count { slotHasType(ownSide, it, requiredType) }
+                if (matching > 0) {
+                    val statName = item.ability.extra["stat_name"]?.toString() ?: "crit"
+                    val amount = item.ability.extra["amount"]?.toString()?.toDoubleOrNull() ?: 1.0
+                    addBonus(item, statName, amount * matching, item.ability.duration)
+                }
+            }
+            "buff_position_stat" -> {
+                val position = item.ability.extra["position"]?.toString() ?: "left"
+                val targetSlot = resolvePositions(position, slot).firstOrNull() ?: -1
+                val statName = item.ability.extra["stat_name"]?.toString() ?: "damage"
+                val amount = item.ability.extra["amount"]?.toString()?.toDoubleOrNull() ?: 1.0
+                addBonusToSlot(ownSide, targetSlot, statName, amount, item.ability.duration)
+            }
+            "buff_adjacent_type_stat" -> {
+                val requiredType = item.ability.extra["required_item_type"]?.toString() ?: "Mascot"
+                val statName = item.ability.extra["stat_name"]?.toString() ?: "shield"
+                val amount = item.ability.extra["amount"]?.toString()?.toDoubleOrNull() ?: 1.0
+                for (targetSlot in resolvePositions("adjacent", slot).sorted()) {
+                    if (slotHasType(ownSide, targetSlot, requiredType)) {
+                        addBonusToSlot(ownSide, targetSlot, statName, amount, item.ability.duration)
+                    }
+                }
+            }
+            "heal_per_adjacent_type" -> {
+                val requiredType = item.ability.extra["required_item_type"]?.toString() ?: "Magic"
+                val matching = resolvePositions("adjacent", slot).count { slotHasType(ownSide, it, requiredType) }
+                val amount = item.ability.extra["heal_per_item"]?.toString()?.toDoubleOrNull() ?: 1.0
+                heal(ownSide, matching * amount)
+            }
+            "ailment_if_position_type", "ailment_if_adjacent_type" -> {
+                val ailmentName = item.ability.extra["ailment"]?.toString() ?: "poison"
+                val ailment = Ailment.values().firstOrNull { it.name.equals(ailmentName, ignoreCase = true) }
+                val amount = item.ability.extra["amount"]?.toString()?.toIntOrNull() ?: 1
+                if (ailment != null) addAilment(enemySide, ailment, amount)
+            }
+            "random_enemy_ailment" -> {
+                val ailment = listOf(Ailment.BURN, Ailment.POISON, Ailment.BLEED).random()
+                val amount = item.ability.extra["amount"]?.toString()?.toIntOrNull() ?: 1
+                addAilment(enemySide, ailment, amount)
+            }
             "heal_if_adjacent_type" -> {
                 val requiredType = item.ability.extra["required_item_type"]?.toString() ?: "Mascot"
                 val hasAdjacent = listOf(slot - 3, slot - 1, slot + 1, slot + 3)
@@ -574,6 +625,8 @@ class CombatEngine {
                     val target = towers[ownSide].items[targetSlot] ?: continue
                     // Unlimited-charge items do not need a charge increase.
                     if (target.maxCharges < 0) continue
+                    val requiredType = item.ability.extra["required_item_type"]?.toString()
+                    if (requiredType != null && !target.hasType(requiredType)) continue
                     val wasEmpty = target.charges == 0
                     addBonus(target, "charge", amount.toDouble(), item.ability.duration)
                     target.maxCharges += amount
@@ -1132,6 +1185,7 @@ class CombatEngine {
             "left", "immediately_left" -> if (sourceSlot % 3 > 0) listOf(sourceSlot - 1) else emptyList()
             "right", "immediately_right" -> if (sourceSlot % 3 < 2) listOf(sourceSlot + 1) else emptyList()
             "above", "immediately_above" -> if (sourceSlot >= 3) listOf(sourceSlot - 3) else emptyList()
+            "side" -> listOfNotNull(if (sourceSlot % 3 > 0) sourceSlot - 1 else null, if (sourceSlot % 3 < 2) sourceSlot + 1 else null)
             "below", "immediately_below" -> if (sourceSlot < 6) listOf(sourceSlot + 3) else emptyList()
             "adjacent" -> {
                 val result = mutableListOf<Int>()
