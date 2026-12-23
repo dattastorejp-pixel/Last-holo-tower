@@ -436,8 +436,8 @@ class CombatEngine {
             }
         }
 
-        applyActivationAbility(side, enemySide, slot, item, abilityType)
         towers[side].items[slot] = item
+        applyActivationAbility(side, enemySide, slot, item, abilityType)
         val summary = buildString {
             append(item.name)
             if (dealt > 0.0) {
@@ -461,6 +461,9 @@ class CombatEngine {
         ownSide: Int, enemySide: Int, slot: Int, item: CombatItem, abilityType: String, allowChains: Boolean = true
     ) {
         if (!conditionsPass(item.ability, towers[ownSide], slot)) return
+        // Store the current activation state before resolving nested chains so branches
+        // observe and preserve this item's trigger count and accumulated bonuses.
+        towers[ownSide].items[slot] = item
 
         when (abilityType) {
             "on_trigger_gain_block" -> {
@@ -1047,8 +1050,12 @@ class CombatEngine {
         if (trig == "battle_start" || trig == "battle_end") return
         if (!conditionsPass(ability, towers[side], targetSlot)) return
         val mutableTarget = target.copy(triggerCount = target.triggerCount + 1)
-        applyActivationAbility(side, 1 - side, targetSlot, mutableTarget, ability.effectType)
         towers[side].items[targetSlot] = mutableTarget
+        if (!conditionsPass(ability, towers[side], targetSlot)) {
+            towers[side].items[targetSlot] = target
+            return
+        }
+        applyActivationAbility(side, 1 - side, targetSlot, mutableTarget, ability.effectType)
     }
 
     private fun adjacentSlot(slot: Int, position: String): Int {
