@@ -1,4 +1,4 @@
-Name,Damage,Cooldown,Charge,Crit,Multicast,Poison,Burn,Bleed,Shock,Shield,Heal,Lifesteal,Tags,Item Type,Cost,Ability
+Name,Damage,Cooldown,Charge,Crit,Multicast,Poison,Burn,Bleed,Shock,Shield,Heal,Lifesteal,Tags,Item Type,Cost,Ability,Ability Trigger,Ability Data JSON,Rarity
 Sora mascot,,3.2,,,,,,,,,10,,JP GEN0,Mascot,30,"Gain 2 shield if adjacent​ bottom, left, right is mascot type"
 Roboco mascot,10,4,,,,,,,2,,,,JP GEN0,Mascot,20,"Self shock, increase +1 shock every trigger"
 Suichan mascot,3,3,,10,,,,,,,,,JP GEN0,Mascot,25,Gain 3 damage every time this item crit in this round
