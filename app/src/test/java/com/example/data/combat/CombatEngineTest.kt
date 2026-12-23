@@ -125,6 +125,34 @@ class CombatEngineTest {
   }
 
   @Test
+  fun `two adjacent Baelz Chaos Dice each gain their own temporary multicast`() {
+    val ability = CombatAbilityData.fromLegacyDescription(
+      "On trigger: Gain +1 Multicast if adjacent item is Gear."
+    )
+    val firstDice = item("bae_1", damage = 0.0, cooldown = 0.5).copy(
+      itemTypes = listOf("Gear"),
+      ability = ability,
+    )
+    val secondDice = item("bae_2", damage = 0.0, cooldown = 0.5).copy(
+      itemTypes = listOf("Gear"),
+      ability = ability,
+    )
+    val engine = CombatEngine()
+    engine.beginBattle(
+      playerItems = listOf(firstDice, secondDice),
+      enemyItems = listOf(item("enemy", damage = 0.0, cooldown = 999.0)),
+      playerMaxHp = 1000.0,
+      enemyMaxHp = 1000.0,
+    )
+
+    engine.step(0.6)
+
+    val bonuses = engine.getTemporaryBonusStats(0)
+    assertEquals(1.0, bonuses[0]?.get("multicast") ?: 0.0, 0.001)
+    assertEquals(1.0, bonuses[1]?.get("multicast") ?: 0.0, 0.001)
+  }
+
+  @Test
   fun `on_trigger_gain_block adds block to tower`() {
     val engine = CombatEngine()
     val blockItem = item("blocker", damage = 0.0, cooldown = 0.5, block = 5.0, abilityEffect = "on_trigger_gain_block", abilityExtra = mapOf("block_bonus" to 5.0))
