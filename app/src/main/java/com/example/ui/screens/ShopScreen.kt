@@ -225,6 +225,9 @@ fun ShopScreen(
     BoxWithConstraints(
       modifier = Modifier
         .fillMaxSize()
+        // Keep the entire foreground layer above the independently positioned shop offer cards.
+        // A child zIndex on the backpack alone cannot escape this parent's sibling draw order.
+        .zIndex(90f)
         .windowInsetsPadding(
           WindowInsets.safeDrawing
             .union(WindowInsets.displayCutout)
