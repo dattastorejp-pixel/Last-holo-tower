@@ -327,7 +327,8 @@ fun ShopScreen(
         modifier = Modifier
           .align(Alignment.TopEnd)
           .width(rightControlsWidth)
-          .padding(bottom = if (compact) 52.dp else 62.dp),
+          .padding(bottom = if (compact) 52.dp else 62.dp)
+          .verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp),
       ) {
@@ -591,7 +592,6 @@ private fun PaintedShelfOffersRow(
         if (item != null) {
           Row(
             modifier = Modifier
-              .minimumInteractiveComponentSize()
               .height(coinPillHeight)
               .shadow(3.dp, RoundedCornerShape(50))
               .clip(RoundedCornerShape(50))
@@ -690,6 +690,11 @@ private fun ShopTopHudCluster(
       }
     }
 
+    val legendPct = shop.luckPercent.coerceIn(0, 100)
+    val remainingPct = 100 - legendPct
+    val epicPct = (remainingPct * 10 / 99).coerceAtMost(remainingPct)
+    val rarePct = (remainingPct * 35 / 99).coerceAtMost(remainingPct - epicPct)
+    val commonPct = (remainingPct - epicPct - rarePct).coerceAtLeast(0)
     Row(
       modifier = Modifier
         .shadow(2.dp, RoundedCornerShape(50))
@@ -700,13 +705,13 @@ private fun ShopTopHudCluster(
       horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Text("54% Common", color = Color(0xFF475569), fontSize = if (compact) 8.sp else 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+      Text("${commonPct}% Common", color = Color(0xFF475569), fontSize = if (compact) 8.sp else 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
       Text("•", color = Color(0xFF94A3B8), fontSize = 8.sp)
-      Text("35% Rare", color = Color(0xFF0284C7), fontSize = if (compact) 8.sp else 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+      Text("${rarePct}% Rare", color = Color(0xFF0284C7), fontSize = if (compact) 8.sp else 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
       Text("•", color = Color(0xFF94A3B8), fontSize = 8.sp)
-      Text("10% Epic", color = Color(0xFF9333EA), fontSize = if (compact) 8.sp else 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+      Text("${epicPct}% Epic", color = Color(0xFF9333EA), fontSize = if (compact) 8.sp else 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
       Text("•", color = Color(0xFF94A3B8), fontSize = 8.sp)
-      Text("${shop.luckPercent}% Legend", color = Color(0xFFC26A0A), fontSize = if (compact) 8.sp else 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+      Text("${legendPct}% Legend", color = Color(0xFFC26A0A), fontSize = if (compact) 8.sp else 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
   }
 }
