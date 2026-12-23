@@ -1,0 +1,93 @@
+package com.example.data.combat
+
+import com.example.data.db.GameItemEntity
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class CombatAbilityDataTest {
+
+    private fun entity(
+        description: String = "",
+        trigger: String = "on_activate",
+        data: String = "",
+    ) = GameItemEntity(
+        id = 1,
+        name = "Test Relic",
+        drawableKey = "test_relic",
+        tags = "JP GEN0",
+        packId = "gen0",
+        itemType = "Magic",
+        cost = 10,
+        ability = description,
+        rarityTierName = "COMMON",
+        abilityTrigger = trigger,
+        abilityDataJson = data,
+    )
+
+    @Test
+    fun `structured ability data preserves trigger duration and nested conditions`() {
+        val item = entity(
+            trigger = "on_activate",
+            data = """{"effect":"heal_per_enemy_poison","trigger":"battle_start","duration":"permanent","extra":{"heal_per_stack":2,"conditions":[{"position":"left","item_type":"Magic"}]}}""",
+        )
+
+        val ability = CombatAbilityData.fromEntity(item)
+
+        assertNotNull(ability)
+        assertEquals("heal_per_enemy_poison", ability!!.effectType)
+        assertEquals("battle_start", ability.trigger)
+        assertEquals("permanent", ability.duration)
+        val conditions = ability.extra["conditions"] as List<*>
+        val first = conditions.first() as Map<*, *>
+        assertEquals("left", first["position"])
+        assertEquals("Magic", first["item_type"])
+    }
+
+    @Test
+    fun `legacy magic poison ability keeps its left item condition and amount`() {
+        val ability = CombatAbilityData.fromLegacyDescription(
+            "On trigger: If the item immediately to the left has Item Type Magic, inflict +3 Poison to the enemy tower."
+        )
+
+        assertEquals("left_magic_enemy_poison", ability.effectType)
+        assertEquals(3, ability.extra["enemy_poison"])
+        val conditions = ability.extra["conditions"] as List<*>
+        assertEquals("Magic", (conditions.first() as Map<*, *>)["item_type"])
+    }
+
+    @Test
+    fun `legacy poison healing ability keeps per stack and maximum values`() {
+        val ability = CombatAbilityData.fromLegacyDescription(
+            "On trigger: Heal +2 per Poison stack on the enemy tower (max +6)."
+        )
+
+        assertEquals("heal_per_enemy_poison", ability.effectType)
+        assertEquals(2.0, ability.extra["heal_per_stack"])
+        assertEquals(6.0, ability.extra["maximum_heal"])
+    }
+
+    @Test
+    fun `blank and unknown descriptions do not grant default block`() {
+        assertEquals("none", CombatAbilityData.fromLegacyDescription("").effectType)
+        assertEquals("none", CombatAbilityData.fromLegacyDescription("Unrecognized catalogue text").effectType)
+    }
+
+    @Test
+    fun `charge increase can target adjacent items of a specified type`() {
+        val ability = CombatAbilityData.fromLegacyDescription(
+            "On trigger: Give +1 Charge to adjacent Mascot items."
+        )
+
+        assertEquals("change_charge", ability.effectType)
+        assertEquals("adjacent", ability.extra["position"])
+        assertEquals("Mascot", ability.extra["required_item_type"])
+        assertTrue((ability.extra["amount"] as Int) > 0)
+    }
+}
