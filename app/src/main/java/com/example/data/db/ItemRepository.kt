@@ -42,7 +42,7 @@ class ItemRepository(
 
       return rows.drop(1).mapIndexedNotNull { index, cols ->
         if (cols.isEmpty() || cols[0].isBlank()) return@mapIndexedNotNull null
-        val padded = cols + List((17 - cols.size).coerceAtLeast(0)) { "" }
+        val padded = cols + List((19 - cols.size).coerceAtLeast(0)) { "" }
 
         val name = padded[0].trim()
         val slug = name.lowercase()
@@ -52,6 +52,8 @@ class ItemRepository(
         val itemType = padded[14].trim().ifEmpty { "Mascot" }
         val cost = padded[15].trim().toIntOrNull() ?: 25
         val ability = padded[16].replace("\u200B", "").trim()
+        val abilityTrigger = padded[17].trim().ifEmpty { "on_activate" }
+        val abilityDataJson = padded[18].trim()
 
         val (packId, secondaryPackId) = resolvePackIds(tags, name)
         val isAlumni = alumniTokens.any { token ->
@@ -89,6 +91,8 @@ class ItemRepository(
           cost = cost,
           ability = ability,
           rarityTierName = rarity.name,
+          abilityTrigger = abilityTrigger,
+          abilityDataJson = abilityDataJson,
         )
       }
     }
