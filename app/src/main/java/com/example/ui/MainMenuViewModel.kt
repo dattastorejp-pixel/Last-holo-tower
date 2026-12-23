@@ -76,6 +76,7 @@ data class LiveBattleState(
     val playerMaxHp: Double = 800.0,
     val playerBlock: Double = 0.0,
     val playerAilments: Map<String, Int> = emptyMap(),
+    val playerItemTemporaryBonusStats: Map<Int, Map<String, Double>> = emptyMap(),
     val enemyHp: Double = 800.0,
     val enemyMaxHp: Double = 800.0,
     val enemyBlock: Double = 0.0,
@@ -793,12 +794,12 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
         return@update state.copy(shopState = shop.copy(statusBanner = "${cEntity.name} has no supported consumable effect."))
       }
 
-      val nextBonuses = target.permanentBonusStats.toMutableMap().apply {
+      val nextTemporaryBonuses = target.temporaryBonusStats.toMutableMap().apply {
         bonuses.forEach { (key, amount) -> this[key] = (this[key] ?: 0.0) + amount }
       }
       val nextAddedTypes = (target.addedItemTypes + listOfNotNull(addedType)).distinct()
       targetSlots[resolvedIdx] = target.copy(
-        permanentBonusStats = nextBonuses,
+        temporaryBonusStats = nextTemporaryBonuses,
         addedItemTypes = nextAddedTypes,
       )
       val nextConsumables = shop.consumableInventory.toMutableList().apply { removeAt(consumableIdx) }
@@ -807,7 +808,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
           towerSlots = if (applyToTower) targetSlots else shop.towerSlots,
           benchSlots = if (applyToTower) shop.benchSlots else targetSlots,
           consumableInventory = nextConsumables,
-          statusBanner = "Applied ${cEntity.name}: ${bonuses.entries.joinToString { (key, amount) -> "+${amount.toInt()} $key" }} to ${target.entity.name}." + (addedType?.let { " Added type: $it." } ?: ""),
+          statusBanner = "Used ${cEntity.name}: ${bonuses.entries.joinToString { (key, amount) -> "+${amount.toInt()} $key" }} TEMP on ${target.entity.name} (next battle)." + (addedType?.let { " Added type: $it." } ?: ""),
         ),
       )
     }
@@ -1302,6 +1303,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
             playerMaxHp = pSnap.maxHp.coerceAtLeast(1.0),
             playerBlock = pSnap.block,
             playerAilments = pSnap.ailments,
+            playerItemTemporaryBonusStats = engine.getTemporaryBonusStats(0),
             enemyHp = eSnap.hp,
             enemyMaxHp = eSnap.maxHp.coerceAtLeast(1.0),
             enemyBlock = eSnap.block,
@@ -1373,15 +1375,17 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
           if (owned == null) {
             null
           } else {
+            // Consumable and in-battle temporary buffs expire when this battle ends.
+            val withoutTemporary = owned.copy(temporaryBonusStats = emptyMap())
             val slotBonuses = result.permanentBonusesBySlot[idx]
             val slotAddedTypes = result.addedTypesBySlot[idx]
             if (slotBonuses.isNullOrEmpty() && slotAddedTypes.isNullOrEmpty()) {
-              owned
+              withoutTemporary
             } else {
-              val mergedBonuses = owned.permanentBonusStats.toMutableMap()
+              val mergedBonuses = withoutTemporary.permanentBonusStats.toMutableMap()
               slotBonuses?.forEach { (stat, value) -> mergedBonuses[stat] = value }
-              val mergedTypes = (owned.addedItemTypes + (slotAddedTypes ?: emptyList())).distinct()
-              owned.copy(
+              val mergedTypes = (withoutTemporary.addedItemTypes + (slotAddedTypes ?: emptyList())).distinct()
+              withoutTemporary.copy(
                 permanentBonusStats = mergedBonuses,
                 addedItemTypes = mergedTypes,
               )
