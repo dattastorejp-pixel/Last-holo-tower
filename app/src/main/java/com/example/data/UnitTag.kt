@@ -1,7 +1,7 @@
 package com.example.data
 
 /**
- * Holo-Siege Unit Tags - 17 selectable groups that determine item shop eligibility.
+ * Holo-Siege Unit Tags - 18 selectable groups that determine item shop eligibility.
  * Each tag owns a separate item pool containing all 5 rarities.
  */
 enum class UnitTag(val code: String, val displayName: String, val group: String) {
@@ -22,6 +22,7 @@ enum class UnitTag(val code: String, val displayName: String, val group: String)
   ID_GEN1("ID: Gen 1", "ID Gen 1", "ID"),
   ID_GEN2("ID: Gen 2", "ID Gen 2", "ID"),
   ID_GEN3("ID: Gen 3", "ID Gen 3", "ID"),
+  ASOBI_MAWARITAI("ASOBI: MAWARITAI", "Asobi Mawaritai", "ASOBI"),
 }
 
 object UnitTagCatalog {
@@ -30,7 +31,7 @@ object UnitTagCatalog {
   val tagsByGroup: Map<String, List<UnitTag>> = allTags.groupBy { it.group }
 
   val minTags: Int = 10
-  val maxTags: Int = 17
+  val maxTags: Int = 18
 
   /**
    * Map legacy CSV tag strings to UnitTag enum values.
@@ -49,6 +50,7 @@ object UnitTagCatalog {
       "FLOW GLOW" -> UnitTag.DEV_IS_FG
       "EN" -> UnitTag.EN_GEN1
       "ID" -> UnitTag.ID_GEN1
+      "ASOBI MAWARITAI" -> UnitTag.ASOBI_MAWARITAI
       else -> null
     }
   }
