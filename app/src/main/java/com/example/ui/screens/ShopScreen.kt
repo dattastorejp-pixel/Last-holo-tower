@@ -185,6 +185,8 @@ fun ShopScreen(
       shelfWidth = shelfWidth,
       deckY = topDeckY,
       fasciaY = topFasciaY,
+      day = shop.day,
+      viewModel = viewModel,
       onInspectOffer = { item -> viewModel.openItemDetail(item) },
       onBuyOffer = { idx -> viewModel.buyShopOffer(idx) },
     )
@@ -201,6 +203,8 @@ fun ShopScreen(
       shelfWidth = shelfWidth,
       deckY = safeBotDeckY,
       fasciaY = safeBotFasciaY,
+      day = shop.day,
+      viewModel = viewModel,
       onInspectOffer = { item -> viewModel.openItemDetail(item) },
       onBuyOffer = { idx -> viewModel.buyShopOffer(idx) },
     )
@@ -477,6 +481,8 @@ private fun PaintedShelfOffersRow(
   shelfWidth: Dp,
   deckY: Dp,
   fasciaY: Dp,
+  day: Int,
+  viewModel: MainMenuViewModel,
   onInspectOffer: (GameItemEntity) -> Unit,
   onBuyOffer: (Int) -> Unit,
 ) {
@@ -559,8 +565,9 @@ private fun PaintedShelfOffersRow(
             horizontalArrangement = Arrangement.spacedBy(3.dp),
           ) {
             GoldCoinGraphic(modifier = Modifier.size(if (compact) 11.dp else 13.dp))
+            val price = viewModel.getCurrentItemPrice(item, day)
             Text(
-              text = "${item.cost}G",
+              text = "${price}G",
               color = Color(0xFF5A370B),
               fontSize = if (compact) 9.sp else 10.sp,
               fontWeight = FontWeight.ExtraBold,

@@ -189,8 +189,8 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
     val offers = rollOffers(pool, count = 7)
     val starterTower = List(9) { idx ->
       when (idx) {
-        0 -> pool.getOrNull(0)?.let { OwnedItem(it, it.cost) }
-        1 -> pool.getOrNull(1)?.let { OwnedItem(it, it.cost) }
+        0 -> pool.getOrNull(0)?.let { OwnedItem(it, currentItemPrice(it.cost, 1)) }
+        1 -> pool.getOrNull(1)?.let { OwnedItem(it, currentItemPrice(it.cost, 1)) }
         else -> null
       }
     }
@@ -465,9 +465,10 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
     _uiState.update { state ->
       val shop = state.shopState
       val item = shop.shopOffers.getOrNull(offerIndex) ?: return@update state
-      if (shop.gold < item.cost) {
+      val price = currentItemPrice(item.cost, shop.day)
+      if (shop.gold < price) {
         return@update state.copy(
-          shopState = shop.copy(statusBanner = "Need ${item.cost} Gold to buy ${item.name}."),
+          shopState = shop.copy(statusBanner = "Need $price Gold to buy ${item.name}."),
         )
       }
       val emptyTowerIdx = shop.towerSlots.indexOfFirst { it == null }
@@ -478,7 +479,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
         )
       }
 
-      val ownedItem = OwnedItem(item, item.cost)
+      val ownedItem = OwnedItem(item, price)
       val nextTower = shop.towerSlots.toMutableList()
       val nextBench = shop.benchSlots.toMutableList()
       if (emptyTowerIdx != -1) {
@@ -490,7 +491,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
 
       state.copy(
         shopState = shop.copy(
-          gold = shop.gold - item.cost,
+          gold = shop.gold - price,
           towerSlots = nextTower,
           benchSlots = nextBench,
           shopOffers = nextOffers,
@@ -669,6 +670,16 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
   private fun currentRerollCost(rerolls: Int): Int {
     // Holo-Siege: first 15 rerolls cost 3G each, then +2G each additional
     return if (rerolls < 15) 3 else 3 + (2 * (rerolls - 14))
+  }
+
+  private fun currentItemPrice(baseCost: Int, day: Int): Int {
+    // Holo-Siege: base cost increases by 3% per day, compounded, rounded up
+    // Day 1 uses base cost
+    return ceil(baseCost * Math.pow(1.03, (day - 1).coerceAtLeast(0).toDouble())).toInt()
+  }
+
+  fun getCurrentItemPrice(item: GameItemEntity, day: Int): Int {
+    return currentItemPrice(item.cost, day)
   }
 
   fun rerollShop() {
