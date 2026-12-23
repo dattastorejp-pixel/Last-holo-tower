@@ -188,6 +188,10 @@ class DesignBibleRulesTest {
     }
     assertTrue("Items must never be duplicated across Unit Tag pools: $duplicateAssignments", duplicateAssignments.isEmpty())
     assertEquals(allItems.size, allItems.map { it.id }.toSet().size)
+    val unassigned = allItems.filter {
+      UnitTagCatalog.unitTagsForPack(it.packId, it.secondaryPackId, it.tags).isEmpty()
+    }.map { it.name }
+    assertEquals(listOf("Asobi Mawaritai Pass (Asobi Mawaritai)"), unassigned)
   }
 
   @Test
