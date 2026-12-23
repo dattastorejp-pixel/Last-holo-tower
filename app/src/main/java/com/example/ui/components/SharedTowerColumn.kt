@@ -236,6 +236,7 @@ fun SharedTowerColumn(
   perkTestTag: String = "tower_perk_badge",
   slotTestTagPrefix: String = "tower_slot",
   triggerPulseId: Int = 0,
+  runtimeTemporaryBonusStats: Map<Int, Map<String, Double>> = emptyMap(),
 ) {
   val palette = when {
     isBossTheme -> BossTowerPalette
@@ -365,6 +366,7 @@ fun SharedTowerColumn(
                       selected = isSelected,
                       triggerPulseKey = if (isSelected) triggerPulseId else 0,
                       isEnemy = isEnemy,
+                      temporaryBonusStats = runtimeTemporaryBonusStats[slotIdx] ?: item?.temporaryBonusStats.orEmpty(),
                       compact = compact,
                       testTag = "${slotTestTagPrefix}_${row}_$col",
                       onClick = { onTapTowerSlot(slotIdx) },
@@ -842,6 +844,7 @@ private fun ExpoTowerSlotCard(
   modifier: Modifier = Modifier,
   triggerPulseKey: Int = 0,
   isEnemy: Boolean = false,
+  temporaryBonusStats: Map<String, Double> = emptyMap(),
 ) {
   val pulseScale = remember { Animatable(1f) }
   val pulseGlow = remember { Animatable(0f) }
@@ -972,8 +975,31 @@ private fun ExpoTowerSlotCard(
     bonusDmg > 0 -> "+$bonusDmg DMG" to Color(0xFF9F1239)
     bonusHeal > 0 -> "+$bonusHeal HEAL" to Color(0xFF15803D)
     bonusShield > 0 -> "+$bonusShield SHD" to Color(0xFF0369A1)
+    (entity.multicast ?: 0) > 0 -> "+${entity.multicast} MULTI" to Color(0xFF7C3AED)
     else -> null
   }
+  val temporaryStatLabel = temporaryBonusStats.entries
+    .filter { it.value != 0.0 }
+    .sortedBy { it.key }
+    .joinToString(" · ") { (stat, value) ->
+      val shortName = when (stat) {
+        "damage" -> "DMG"
+        "poison" -> "POI"
+        "burn" -> "BURN"
+        "bleed" -> "BLEED"
+        "shock" -> "SHOCK"
+        "shield" -> "SHD"
+        "heal" -> "HEAL"
+        "lifesteal" -> "LIFE"
+        "crit" -> "CRIT"
+        "multicast" -> "MULTI"
+        "charge" -> "CHG"
+        "cooldown" -> "CD"
+        else -> stat.uppercase()
+      }
+      val amountText = if (value % 1.0 == 0.0) value.toInt().toString() else value.toString()
+      "${if (value > 0) "+" else ""}$amountText $shortName"
+    }
 
   val activeGlowTint = if (isEnemy) Color(0xFFFBBF24) else HoloCyanBright
   val activeFrameColor = when {
@@ -1097,6 +1123,18 @@ private fun ExpoTowerSlotCard(
             textAlign = TextAlign.Center,
             maxLines = 1,
             lineHeight = if (compact) 6.5.sp else 7.sp,
+          )
+        }
+        if (temporaryStatLabel.isNotBlank()) {
+          Text(
+            text = "TEMP $temporaryStatLabel",
+            color = Color(0xFF087E8B),
+            fontSize = if (compact) 5.0.sp else 5.6.sp,
+            fontWeight = FontWeight.ExtraBold,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            lineHeight = if (compact) 5.6.sp else 6.2.sp,
           )
         }
       }
