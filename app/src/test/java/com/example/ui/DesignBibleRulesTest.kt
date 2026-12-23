@@ -250,7 +250,7 @@ class DesignBibleRulesTest {
   @Test
   fun `explicit rarity and Crit Resistance columns are parsed`() {
     val header = "Name,Damage,Cooldown,Charge,Crit,Multicast,Poison,Burn,Bleed,Shock,Shield,Heal,Lifesteal,Tags,Item Type,Cost,Ability,Ability Trigger,Ability Data JSON,Rarity,Crit Resistance"
-    val row = (listOf("Resistant Relic") + List(12) { "" } + listOf("JP GEN0", "Magic", "30", "", "battle_start", """{"effect":"none"}""", "LEGENDARY", "25")).joinToString(",")
+    val row = (listOf("Resistant Relic") + List(12) { "" } + listOf("JP GEN0", "Magic", "30", "", "battle_start", "", "LEGENDARY", "25")).joinToString(",")
 
     val parsed = ItemRepository.parseCsvText("$header\n$row").single()
 
