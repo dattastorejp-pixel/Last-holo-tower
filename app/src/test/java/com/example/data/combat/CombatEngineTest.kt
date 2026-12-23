@@ -835,7 +835,7 @@ class CombatEngineTest {
       ability = CombatAbility(
         effectType = "on_trigger_gain_block",
         trigger = "battle_start",
-        extra = mapOf("block_bonus" to 10_000_000.0),
+        extra = mapOf("block_bonus" to 3_000_000.0),
       )
     )
 
