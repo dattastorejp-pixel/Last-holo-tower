@@ -81,14 +81,14 @@ fun BattleScreen(
   uiState: MainMenuUiState,
   viewModel: MainMenuViewModel,
 ) {
-  BackHandler {
-    viewModel.returnToShopFromBattle()
-  }
-
   val shop = uiState.shopState
   val outcome = uiState.battleOutcome
   val isYagooBoss = uiState.isYagooBossBattle
   val live by viewModel.liveBattle.collectAsStateWithLifecycle()
+
+  BackHandler {
+    viewModel.returnToShopFromBattle()
+  }
 
   Box(
     modifier = Modifier
@@ -138,7 +138,7 @@ fun BattleScreen(
             .minimumInteractiveComponentSize()
             .size(if (compact) 36.dp else 42.dp)
             .clip(RoundedCornerShape(10.dp))
-            .clickable { viewModel.returnToShopFromBattle() }
+            .clickable(enabled = isYagooBoss && !live.isActive && outcome != BattleOutcome.NONE) { viewModel.returnToShopFromBattle() }
             .testTag("battle_back_to_shop_button"),
           contentAlignment = Alignment.Center,
         ) {
