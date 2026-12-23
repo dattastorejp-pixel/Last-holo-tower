@@ -325,7 +325,12 @@ class CombatEngine {
 
         val critChance = (item.stat("crit") + if (isPlayer) modifiers.critChanceFlat else 0.0).coerceIn(0.0, 100.0)
         val isCritical = rollCrit(critChance)
-        val critMult = critMultiplierFromBonus(item.stat("crit_multiplier_bonus")) * (if (isPlayer) modifiers.critDamageMult else 1.0)
+        val critResistance = towers[enemySide].items.filterNotNull()
+            .sumOf { it.stat("crit_resistance") }.coerceIn(0.0, 100.0)
+        val rawCritMult = critMultiplierFromBonus(item.stat("crit_multiplier_bonus")) *
+            (if (isPlayer) modifiers.critDamageMult else 1.0)
+        val critBonus = max(0.0, rawCritMult - 2.0)
+        val critMult = if (rawCritMult > 2.0) 2.0 + critBonus * (1.0 - critResistance / 100.0) else rawCritMult
         var baseDamage = max(0.0, item.stat("damage"))
 
         if (isPlayer) {
@@ -354,10 +359,10 @@ class CombatEngine {
         var shock = max(0, item.stat("shock").toInt())
 
         if (isCritical) {
-            poison = criticalAilmentAmount(poison, critMult)
-            burn = criticalAilmentAmount(burn, critMult)
-            bleed = criticalAilmentAmount(bleed, critMult)
-            shock = criticalAilmentAmount(shock, critMult)
+            poison = criticalAilmentAmount(poison, critMult, critResistance)
+            burn = criticalAilmentAmount(burn, critMult, critResistance)
+            bleed = criticalAilmentAmount(bleed, critMult, critResistance)
+            shock = criticalAilmentAmount(shock, critMult, critResistance)
         }
 
         if (abilityType != "enemy_poison_ramp_and_chance_self_poison") {
