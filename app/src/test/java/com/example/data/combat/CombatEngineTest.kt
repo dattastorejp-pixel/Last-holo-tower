@@ -690,8 +690,8 @@ class CombatEngineTest {
   @Test
   fun `lethal burn tick stops before the opposing tower tick`() {
     val engine = CombatEngine()
-    val player = item("player_burn", cooldown = 1.0, burn = 1)
-    val enemy = item("enemy_burn", cooldown = 1.0, burn = 1)
+    val player = item("player_burn", cooldown = 1.0).copy(baseStats = CombatStats(cooldown = 1.0, burn = 1))
+    val enemy = item("enemy_burn", cooldown = 1.0).copy(baseStats = CombatStats(cooldown = 1.0, burn = 1))
 
     engine.beginBattle(listOf(player), listOf(enemy), playerMaxHp = 1.0, enemyMaxHp = 1.0)
     engine.step(2.05)
