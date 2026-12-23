@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.MatchMode
 import com.example.data.UnitTag
 import com.example.data.UnitTagCatalog
+import com.example.data.combat.CombatAbilityData
 import com.example.data.db.GameItemEntity
 import com.example.data.db.HoloTowerDatabase
 import com.example.data.db.ItemRepository
@@ -251,6 +252,20 @@ class DesignBibleRulesTest {
     assertEquals(3.0, updated.permanentBonusStats["bleed"] ?: 0.0, 0.001)
     assertTrue("Magic should be added as a permanent item type", "Magic" in updated.addedItemTypes)
     assertTrue(vm.uiState.value.shopState.consumableInventory.isEmpty())
+  }
+
+  @Test
+  fun `every non-consumable catalogue ability has a recognized resolver`() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val csv = app.assets.open("item_list.csv").bufferedReader().use { it.readText() }
+    val items = ItemRepository.parseCsvText(csv)
+    val unresolved = items.filter {
+      it.ability.isNotBlank() && !it.itemType.equals("Consumable", ignoreCase = true)
+    }.filter {
+      CombatAbilityData.fromLegacyDescription(it.ability, it.abilityTrigger).effectType == "none"
+    }.map { it.name }
+
+    assertTrue("Unmapped catalogue abilities: $unresolved", unresolved.isEmpty())
   }
 
   @Test
