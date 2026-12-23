@@ -189,7 +189,8 @@ object CombatAbilityData {
             }
             "left_mascot_self_heal_ramp" -> extra["heal_bonus_each_trigger"] = amount
         }
-        return CombatAbility(effectType = effect, trigger = trigger, extra = extra)
+        val duration = if (text.contains("permanent") || text.contains("for the rest of the run")) "permanent" else "current_battle"
+        return CombatAbility(effectType = effect, trigger = trigger, duration = duration, extra = extra)
     }
 
     private fun JSONObject.toValueMap(): Map<String, Any> {
