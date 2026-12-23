@@ -1,6 +1,7 @@
 package com.example.data.combat
 
 import com.example.data.db.GameItemEntity
+import com.example.data.db.OwnedItem
 import com.example.ui.BattleOutcome
 import com.example.ui.ShopUiState
 import kotlin.math.ceil
@@ -42,8 +43,8 @@ object BattleRunner {
         isEndlessMode: Boolean = false
     ): BattleOutcomeDelta {
         // --- build player combat items from shop tower slots ---
-        val playerItems = towerSlots.filterNotNull().map { entity ->
-            toCombatItem(entity)
+        val playerItems = towerSlots.filterNotNull().map { owned ->
+            toCombatItem(owned)
         }
 
         // pad to 9 (empty slots fine)
@@ -105,7 +106,8 @@ object BattleRunner {
         )
     }
 
-    private fun toCombatItem(entity: GameItemEntity): CombatItem {
+    private fun toCombatItem(owned: OwnedItem): CombatItem {
+        val entity = owned.entity
         val stats = CombatStats(
             damage = entity.damage ?: 0.0,
             cooldown = (entity.cooldown ?: 1.0).coerceAtLeast(1.0),
@@ -138,7 +140,7 @@ object BattleRunner {
             itemId = entity.drawableKey,
             name = entity.name,
             unitTag = entity.tags,
-            itemTypes = listOf(entity.itemType),
+            itemTypes = listOf(entity.itemType) + owned.addedItemTypes,
             rarity = entity.rarityTierName,
             cost = entity.cost,
             baseStats = stats,
@@ -150,7 +152,8 @@ object BattleRunner {
             pendingMulticast = 0,
             nextMulticastAt = 0.0,
             triggerCount = 0,
-            shockDelayTotal = 0.0
+            shockDelayTotal = 0.0,
+            permanentBonusStats = owned.permanentBonusStats.toMutableMap()
         )
     }
 

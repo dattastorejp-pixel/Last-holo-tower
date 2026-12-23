@@ -839,7 +839,72 @@ private fun ShopBottomDockTray(
             }
           }
         }
-      }
+
+        // Consumable inventory chips
+        if (shop.consumableInventory.isNotEmpty()) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(top = if (compact) 8.dp else 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
+          ) {
+            Text(
+              text = "CONSUMABLES",
+              style = MaterialTheme.typography.labelSmall.copy(
+                color = Color(0xFF64748B),
+                fontWeight = FontWeight.Bold,
+              ),
+            )
+            shop.consumableInventory.forEachIndexed { idx, owned ->
+              val entity = owned.entity
+              Box(
+                modifier = Modifier
+                  .minimumInteractiveComponentSize()
+                  .height(if (compact) 32.dp else 38.dp)
+                  .aspectRatio(1f)
+                  .shadow(2.dp, RoundedCornerShape(8.dp))
+                  .clip(RoundedCornerShape(8.dp))
+                  .background(
+                    Brush.verticalGradient(listOf(Color(0xFFFFFBEB), Color(0xFFF6D98B)))
+                  )
+                  .border(1.5.dp, ExpoGoldMid, RoundedCornerShape(8.dp))
+                  .clickable {
+                    viewModel.applyConsumable(idx, 0, true)
+                  }
+                  .testTag("consumable_$idx"),
+                contentAlignment = Alignment.Center,
+              ) {
+                Column(
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                  verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                  Image(
+                    painter = painterResource(id = ItemDrawableRegistry.resIdFor(entity.drawableKey)),
+                    contentDescription = entity.name,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(if (compact) 18.dp else 22.dp),
+                  )
+                  Text(
+                    text = entity.name,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                      color = Color(0xFF4B2804),
+                      fontWeight = FontWeight.Bold,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                  Text(
+                    text = "${owned.purchasePrice}G",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                      color = Color(0xFF78350F),
+                      fontSize = if (compact) 7.sp else 8.sp,
+                    ),
+                  )
+                }
+              }
+            }
+          }
+        }
 
       // Winged Dynamic Pink SELL button using ornate winged Expo frame (crisp & layered cleanly above dock frame)
       Box(

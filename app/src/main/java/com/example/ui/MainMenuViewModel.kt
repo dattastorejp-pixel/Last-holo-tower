@@ -96,6 +96,8 @@ data class ShopUiState(
   // Enemy tower generated for battle (9 slots)
   val enemyTowerSlots: List<GameItemEntity?> = List(9) { null },
   val enemyMaxTowerHp: Int = 800,
+  // Consumable inventory (items that can be applied to other items)
+  val consumableInventory: List<OwnedItem> = emptyList(),
 )
 
 data class MainMenuUiState(
@@ -212,6 +214,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
           gold = 65,
           income = 55,
           rerollsThisShop = 0,
+          consumableInventory = emptyList(),
           towerSlots = starterTower,
           shopOffers = offers,
           luckyCalloutItem = offers.filterNotNull().maxByOrNull { o -> o.cost }?.name ?: "Hololive Relic",
@@ -461,6 +464,65 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
+  fun applyConsumable(consumableIndex: Int, targetSlot: Int, targetIsTower: Boolean) {
+    _uiState.update { state ->
+      val shop = state.shopState
+      val consumable = shop.consumableInventory.getOrNull(consumableIndex) ?: return@update state
+      val consumableEntity = consumable.entity
+
+      // Find target item
+      val targetOwned: OwnedItem? = if (targetIsTower) {
+        shop.towerSlots.getOrNull(targetSlot)
+      } else {
+        shop.benchSlots.getOrNull(targetSlot)
+      } ?: return@update state
+
+      // Apply consumable stat bonuses permanently to target's OwnedItem
+      val stats = consumableEntity
+      val newBonuses = mutableMapOf<String, Double>()
+      if (stats.damage != null && stats.damage > 0) newBonuses["damage"] = stats.damage.toDouble()
+      if (stats.burn != null && stats.burn > 0) newBonuses["burn"] = stats.burn.toDouble()
+      if (stats.bleed != null && stats.bleed > 0) newBonuses["bleed"] = stats.bleed.toDouble()
+      if (stats.poison != null && stats.poison > 0) newBonuses["poison"] = stats.poison.toDouble()
+      if (stats.heal != null && stats.heal > 0) newBonuses["heal"] = stats.heal.toDouble()
+      if (stats.shield != null && stats.shield > 0) newBonuses["shield"] = stats.shield.toDouble()
+      if (stats.lifesteal != null && stats.lifesteal > 0) newBonuses["lifesteal"] = stats.lifesteal.toDouble()
+      if (stats.crit != null && stats.crit > 0) newBonuses["crit"] = stats.crit.toDouble()
+      if (stats.multicast != null && stats.multicast > 0) newBonuses["multicast"] = stats.multicast.toDouble()
+
+      // Merge with existing permanent bonuses
+      val mergedBonuses = targetOwned.permanentBonusStats.toMutableMap()
+      for ((key, value) in newBonuses) {
+        mergedBonuses[key] = (mergedBonuses[key] ?: 0.0) + value
+      }
+
+      val updatedOwned = targetOwned.copy(permanentBonusStats = mergedBonuses)
+
+      // Remove consumable from inventory
+      val nextConsumables = shop.consumableInventory.toMutableList()
+      nextConsumables.removeAt(consumableIndex)
+
+      val nextTower = shop.towerSlots.toMutableList()
+      val nextBench = shop.benchSlots.toMutableList()
+      if (targetIsTower) {
+        nextTower[targetSlot] = updatedOwned
+      } else {
+        nextBench[targetSlot] = updatedOwned
+      }
+
+      state.copy(
+        shopState = shop.copy(
+          consumableInventory = nextConsumables,
+          towerSlots = nextTower,
+          benchSlots = nextBench,
+          selectedTowerIndex = null,
+          selectedBenchIndex = null,
+          statusBanner = "Applied ${consumableEntity.name} to ${targetOwned.entity.name}! Permanent bonuses added.",
+        ),
+      )
+    }
+  }
+
   fun buyShopOffer(offerIndex: Int) {
     _uiState.update { state ->
       val shop = state.shopState
@@ -480,6 +542,23 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
       }
 
       val ownedItem = OwnedItem(item, price)
+      // Consumables go to consumable inventory, not tower/bench
+      if (item.itemType.lowercase() == "consumable") {
+        val nextConsumables = shop.consumableInventory + ownedItem
+        val nextOffers = shop.shopOffers.toMutableList().apply { this[offerIndex] = null }
+        state.copy(
+          shopState = shop.copy(
+            gold = shop.gold - price,
+            consumableInventory = nextConsumables,
+            shopOffers = nextOffers,
+            selectedTowerIndex = null,
+            selectedBenchIndex = null,
+            statusBanner = "Purchased ${item.name} (consumable). Tap it in the consumable tray to apply.",
+          ),
+        )
+        return@update state
+      }
+
       val nextTower = shop.towerSlots.toMutableList()
       val nextBench = shop.benchSlots.toMutableList()
       if (emptyTowerIdx != -1) {
@@ -756,6 +835,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
         shopState = shop.copy(
           day = nextDay,
           rerollsThisShop = 0,
+          consumableInventory = emptyList(),
           gold = shop.gold + shop.income,
           isFrozen = false,
           shopOffers = nextOffers,
