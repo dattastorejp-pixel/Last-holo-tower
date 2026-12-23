@@ -809,4 +809,22 @@ class CombatEngineTest {
     assertTrue("Expected more than 10,000 chain resolutions, got $totalChainBuff", totalChainBuff > 11_000.0)
   }
 
+
+  @Test
+  fun `Battle Start structured trigger runs once and not again on normal activation`() {
+    val engine = CombatEngine()
+    val startAbility = item("start_gold", damage = 0.0, cooldown = 1.0, abilityEffect = "gain_gold").copy(
+      ability = CombatAbility(
+        effectType = "gain_gold",
+        trigger = "battle_start",
+        extra = mapOf("gold" to 5),
+      )
+    )
+    val enemy = item("start_dummy", damage = 0.0, cooldown = 999.0)
+
+    val result = engine.startBattle(listOf(startAbility), listOf(enemy), playerMaxHp = 1000.0)
+
+    assertEquals(5, result.playerGoldGained)
+  }
+
 }
