@@ -39,11 +39,11 @@ object CombatAbilityData {
 
     fun fromLegacyDescription(description: String, trigger: String = "on_activate"): CombatAbility {
         val text = description.lowercase()
-        val number = Regex("""\\+(\\d+)""").find(text)?.groupValues?.get(1)?.toIntOrNull()
+        val number = Regex("""\+(\d+)""").find(text)?.groupValues?.get(1)?.toIntOrNull()
         val extra = when {
             text.contains("heal") && text.contains("poison") -> mapOf(
-                "heal_per_stack" to (Regex("""\\+(\\d+)\\s+per poison""").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 2.0),
-                "maximum_heal" to (Regex("""max\\s*\\+?(\\d+)""").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 6.0),
+                "heal_per_stack" to (Regex("""\+(\d+)\s+per poison""").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 2.0),
+                "maximum_heal" to (Regex("""max\s*\+?(\d+)""").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 6.0),
             )
             text.contains("magic") && text.contains("poison") -> mapOf(
                 "enemy_poison" to (number ?: 1),
@@ -56,12 +56,12 @@ object CombatAbilityData {
             text.contains("gold") -> mapOf("gold" to (number ?: 3))
             text.contains("block") -> mapOf("block_bonus" to (number ?: 1))
             text.contains("burn") && text.contains("non-crit") -> mapOf(
-                "chance_percent" to (Regex("""(\\d+)\\s*%""").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 5.0),
+                "chance_percent" to (Regex("""(\d+)\s*%""").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 5.0),
                 "burn" to 1,
             )
             text.contains("bleed") && text.contains("crit") -> mapOf("bleed" to (number ?: 3))
             text.contains("lifesteal") -> mapOf("lifesteal_bonus_each_trigger" to (number ?: 5))
-            text.contains("cooldown") -> mapOf("cooldown_reduction" to (Regex("""(\\d+(?:\\.\\d+)?)s""").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.3))
+            text.contains("cooldown") -> mapOf("cooldown_reduction" to (Regex("""(\d+(?:\.\d+)?)s""").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.3))
             text.contains("damage") && text.contains("left") -> mapOf("damage_bonus" to (number ?: 10))
             text.contains("adjacent") && text.contains("mascot") && text.contains("heal") -> mapOf(
                 "required_item_type" to "Mascot",
