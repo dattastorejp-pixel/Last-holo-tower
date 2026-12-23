@@ -761,29 +761,52 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
       }
       val target = targetSlots[resolvedIdx]!!
       val cEntity = consumable.entity
-      val statKey = when {
-        (cEntity.shield ?: 0) > 0 -> "shield"
-        (cEntity.heal ?: 0) > 0 -> "heal"
-        (cEntity.crit ?: 0) > 0 -> "crit"
-        else -> "damage"
+      val consumableText = cEntity.ability
+      val bonuses = linkedMapOf<String, Double>()
+      val statPattern = Regex("""\+(\d+)\s+(damage|poison|burn|bleed|shock|shield|block|heal|lifesteal|crit|multicast|charge)(?:\s+and\s+(damage|poison|burn|bleed|shock|shield|block|heal|lifesteal|crit|multicast|charge))?""", RegexOption.IGNORE_CASE)
+      statPattern.findAll(consumableText).forEach { match ->
+        val amount = match.groupValues[1].toDoubleOrNull() ?: 0.0
+        listOf(match.groupValues[2], match.groupValues[3]).filter { it.isNotBlank() }.forEach { rawStat ->
+          val key = if (rawStat.equals("block", true)) "shield" else rawStat.lowercase()
+          bonuses[key] = (bonuses[key] ?: 0.0) + amount
+        }
       }
-      val bonusAmt = when (statKey) {
-        "shield" -> (cEntity.shield ?: 5).toDouble()
-        "heal" -> (cEntity.heal ?: 5).toDouble()
-        "crit" -> (cEntity.crit ?: 5).toDouble()
-        else -> (cEntity.damage ?: 5).coerceAtLeast(1).toDouble()
+      val entityStats = mapOf(
+        "damage" to cEntity.damage,
+        "poison" to cEntity.poison,
+        "burn" to cEntity.burn,
+        "bleed" to cEntity.bleed,
+        "shock" to cEntity.shock,
+        "shield" to cEntity.shield,
+        "heal" to cEntity.heal,
+        "lifesteal" to cEntity.lifesteal,
+        "crit" to cEntity.crit,
+        "multicast" to cEntity.multicast,
+      )
+      entityStats.forEach { (key, value) ->
+        if (value != null && value > 0 && key !in bonuses) bonuses[key] = value.toDouble()
       }
+      if (bonuses.isEmpty()) {
+        return@update state.copy(shopState = shop.copy(statusBanner = "${cEntity.name} has no supported consumable effect."))
+      }
+
       val nextBonuses = target.permanentBonusStats.toMutableMap().apply {
-        this[statKey] = (this[statKey] ?: 0.0) + bonusAmt
+        bonuses.forEach { (key, amount) -> this[key] = (this[key] ?: 0.0) + amount }
       }
-      targetSlots[resolvedIdx] = target.copy(permanentBonusStats = nextBonuses)
+      val addedType = Regex("""(?i)(?:add|give)\s+(?:an?\s+)?([a-z]+)\s+(?:item\s+)?type""")
+        .find(consumableText)?.groupValues?.get(1)
+      val nextAddedTypes = (target.addedItemTypes + listOfNotNull(addedType)).distinct()
+      targetSlots[resolvedIdx] = target.copy(
+        permanentBonusStats = nextBonuses,
+        addedItemTypes = nextAddedTypes,
+      )
       val nextConsumables = shop.consumableInventory.toMutableList().apply { removeAt(consumableIdx) }
       state.copy(
         shopState = shop.copy(
           towerSlots = if (applyToTower) targetSlots else shop.towerSlots,
           benchSlots = if (applyToTower) shop.benchSlots else targetSlots,
           consumableInventory = nextConsumables,
-          statusBanner = "Applied ${cEntity.name}: +${bonusAmt.toInt()} $statKey to ${target.entity.name}.",
+          statusBanner = "Applied ${cEntity.name}: ${bonuses.entries.joinToString { (key, amount) -> "+${amount.toInt()} $key" }} to ${target.entity.name}." + (addedType?.let { " Added type: $it." } ?: ""),
         ),
       )
     }
