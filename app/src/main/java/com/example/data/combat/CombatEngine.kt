@@ -446,6 +446,11 @@ class CombatEngine {
 
         towers[side].items[slot] = item
         applyActivationAbility(side, enemySide, slot, item, abilityType)
+        if (item.ability.extra["on_activate"]?.toString() == "heal_per_enemy_poison") {
+            val poisonCount = towers[enemySide].ailments[Ailment.POISON] ?: 0
+            val perStack = item.ability.extra["amount"]?.toString()?.toDoubleOrNull() ?: 1.0
+            heal(side, poisonCount * perStack)
+        }
         val summary = buildString {
             append(item.name)
             if (dealt > 0.0) {
@@ -1125,7 +1130,9 @@ class CombatEngine {
             for (side in 0 until 2) {
                 val item = towers[side].items[slot] ?: continue
                 val trig = normalizeTrigger(item.ability.trigger)
-                val qualifies = when (trig) {
+                val secondaryTrigger = normalizeTrigger(item.ability.extra["battle_end_trigger"]?.toString() ?: "")
+                val activeTrigger = if (secondaryTrigger.isNotBlank()) secondaryTrigger else trig
+                val qualifies = when (activeTrigger) {
                     "battle_end" -> true
                     "battle_win" -> (side == 0 && winner == "PLAYER") || (side == 1 && winner == "ENEMY")
                     "battle_lose" -> (side == 0 && winner == "ENEMY") || (side == 1 && winner == "PLAYER")
@@ -1144,7 +1151,10 @@ class CombatEngine {
         if (!conditionsPass(item.ability, towers[side], slot)) return
         item.triggerCount++
         val maxHpBonus = item.ability.extra["max_hp_bonus"]?.toString()?.toDoubleOrNull()
-            ?: if (item.ability.effectType == "max_hp") item.ability.extra["amount"]?.toString()?.toDoubleOrNull() else null
+            ?: item.ability.extra["battle_end_amount"]?.toString()?.toDoubleOrNull()
+            ?: if (item.ability.effectType == "max_hp" || item.ability.extra["battle_end_effect"] == "max_hp") {
+                item.ability.extra["amount"]?.toString()?.toDoubleOrNull()
+            } else null
         if (maxHpBonus != null) {
             changeMaxHp(side, maxHpBonus)
         }
