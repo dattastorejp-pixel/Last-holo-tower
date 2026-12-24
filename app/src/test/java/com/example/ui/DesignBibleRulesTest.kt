@@ -346,7 +346,7 @@ class DesignBibleRulesTest {
     assertEquals("heal_per_enemy_poison_and_cleanse", CombatAbilityData.fromEntity(byName["Nurse's Choco Syrup (Choco)"]!!)!!.effectType)
     assertEquals("permanent_heal", CombatAbilityData.fromEntity(byName["Koyori's Lab Flask (Koyori)"]!!)!!.effectType)
     assertEquals("heal_if_adjacent_type", CombatAbilityData.fromEntity(byName["Moona Hoshinova's Moonlight Mascot (Moona)"]!!)!!.effectType)
-    assertEquals(6.0, CombatAbilityData.fromEntity(byName["Nurse's Choco Syrup (Choco)"]!!)!!.extra["maximum_heal"].toString().toDouble(), 0.001)
+    assertEquals(6.0, CombatAbilityData.fromEntity(byName["Nurse's Choco Syrup (Choco)"]!!)!!.extra["max_heal"].toString().toDouble(), 0.001)
     assertTrue("Koyori's healing has no specified cap", "max_heal" !in CombatAbilityData.fromEntity(byName["Koyori's Lab Flask (Koyori)"]!!)!!.extra)
   }
 
