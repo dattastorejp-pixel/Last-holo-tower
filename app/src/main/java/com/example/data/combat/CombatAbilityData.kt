@@ -31,7 +31,16 @@ object CombatAbilityData {
         val trigger = json.optString("trigger", entity.abilityTrigger).ifBlank { entity.abilityTrigger }
         val target = json.optString("target", "self")
         val structuredDuration = json.optString("duration", "")
-        val structuredExtra = json.optJSONObject("extra")?.toValueMap() ?: emptyMap()
+        val structuredExtra = linkedMapOf<String, Any>().apply {
+            val keys = json.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                if (key in setOf("effect", "trigger", "target", "duration", "text", "extra")) continue
+                val value = json.opt(key)
+                if (value != null && value !== JSONObject.NULL) put(key, value.toKotlinValue())
+            }
+            putAll(json.optJSONObject("extra")?.toValueMap() ?: emptyMap())
+        }
 
         // "standard" is a catalogue payload marker, not an executable effect.
         // Resolve its human-readable text through the compatibility parser so
