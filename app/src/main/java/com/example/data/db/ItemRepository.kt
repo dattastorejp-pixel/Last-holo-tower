@@ -8,7 +8,7 @@ import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.ByteArrayInputStream
-import java.util.Base64
+import android.util.Base64
 import java.util.zip.GZIPInputStream
 
 class ItemRepository(
@@ -28,7 +28,7 @@ class ItemRepository(
     val encoded = ctx.assets.open("item_list.csv.gz.b64").use { stream ->
       BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).readText()
     }
-    val compressed = Base64.getDecoder().decode(encoded)
+    val compressed = Base64.decode(encoded, Base64.DEFAULT)
     val csvText = GZIPInputStream(ByteArrayInputStream(compressed)).use { stream ->
       BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).readText()
     }
