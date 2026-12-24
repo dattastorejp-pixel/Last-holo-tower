@@ -32,6 +32,7 @@ data class GameItemEntity(
   val abilityTrigger: String = "on_activate",
   val abilityDataJson: String = "",
   val critResistance: Int? = null,
+  val starTier: Int = 0,
 
 ) {
   val rarityTier: ItemRarityTier
