@@ -40,11 +40,18 @@ class ItemDatabaseRobolectricTest {
   }
 
   @Test
-  fun `seeds all 76 items from csv with unique placeholder drawables`() = runBlocking {
+  fun `seeds all three star tiers with unique ids and placeholder drawables`() = runBlocking {
     repository.ensureSeeded()
     val items = repository.allItems.first()
 
-    assertEquals(76, items.size)
+    assertEquals(228, items.size)
+    assertEquals(76, items.count { it.starTier == 0 })
+    assertEquals(76, items.count { it.starTier == 1 })
+    assertEquals(76, items.count { it.starTier == 2 })
+    assertEquals(228, items.map { it.id }.toSet().size)
+    assertEquals(30, items.first { it.name == "Roboco mascot" }.damage)
+    assertEquals(60, items.first { it.name == "Roboco mascot ★" }.damage)
+    assertEquals(120, items.first { it.name == "Roboco mascot ★★" }.damage)
 
     val uniqueDrawableKeys = items.map { it.drawableKey }.toSet()
     assertEquals(76, uniqueDrawableKeys.size)
