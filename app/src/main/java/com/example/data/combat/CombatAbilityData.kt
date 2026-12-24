@@ -37,7 +37,7 @@ object CombatAbilityData {
         // Resolve its human-readable text through the compatibility parser so
         // catalogue rows cannot pass validation while silently doing nothing.
         if (effect == "standard") {
-            val description = json.optString("text").ifBlank { entity.ability }
+            val description = entity.ability.ifBlank { json.optString("text") }
             val legacy = fromLegacyDescription(description, trigger)
             return legacy.copy(
                 trigger = trigger,
@@ -80,6 +80,8 @@ object CombatAbilityData {
         } else emptyMap()
 
         val effect = when {
+            text.contains("on crit") && text.contains("inflict") && ailment != null -> "ailment_on_crit"
+            text.contains("heal") && text.contains("if") && itemType != null && position != "self" -> "heal_if_position_type"
             text.contains("maximum hp") && text.contains("battle end") -> "battle_end_max_hp"
             text.contains("heal") && text.contains("poison") -> "heal_per_enemy_poison"
             text.contains("magic") && text.contains("poison") && text.contains("left") -> "left_magic_enemy_poison"
@@ -133,6 +135,7 @@ object CombatAbilityData {
                 }
             }
             "left_magic_enemy_poison" -> extra["enemy_poison"] = amount
+            "ailment_on_crit" -> { extra["ailment"] = ailment ?: "burn"; extra["amount"] = amount }
             "battle_end_max_hp" -> extra["max_hp_bonus"] = amount
             "enemy_poison_ramp_and_chance_self_poison" -> {
                 extra["self_poison_chance_percent"] = Regex("""(\d+)\s*%""").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 30.0
@@ -145,7 +148,7 @@ object CombatAbilityData {
                 if (itemType != null) extra["required_item_type"] = itemType
             }
             "restore_right_charge" -> extra["charge_restore"] = amount
-            "heal_if_adjacent_type" -> extra["heal"] = amount
+            "heal_if_adjacent_type", "heal_if_position_type" -> extra["heal"] = amount
             "heal_if_side_magic" -> extra["heal"] = amount
             "heal_per_adjacent_type" -> {
                 extra["heal_per_item"] = amount
