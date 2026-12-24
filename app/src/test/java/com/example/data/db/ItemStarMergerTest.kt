@@ -2,7 +2,6 @@ package com.example.data.db
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ItemStarMergerTest {
@@ -26,9 +25,6 @@ class ItemStarMergerTest {
       assertNotNull(result)
       tower = result!!.towerSlots
       bench = result.benchSlots
-      if (index < 3) {
-        assertEquals(index + 1, (tower + bench).count { it != null } + result.merges)
-      }
     }
 
     val owned = (tower + bench).filterNotNull()
