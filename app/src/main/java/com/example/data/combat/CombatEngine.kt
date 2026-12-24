@@ -425,8 +425,8 @@ class CombatEngine {
             heal(side, damageRes.total * lifestealPct / 100.0, allowOvercap = false)
         }
 
+        dispatchEventAbilities(side, "crit", isCritical = isCritical)
         if (isCritical) {
-            dispatchEventAbilities(side, "crit")
             if (abilityType == "bleed_on_crit") {
                 val critBleed = item.ability.extra["bleed"]?.toString()?.toIntOrNull() ?: 3
                 addAilment(enemySide, Ailment.BLEED, critBleed)
@@ -921,7 +921,7 @@ class CombatEngine {
         if (towers[side].hp > before) dispatchEventAbilities(side, "heal")
     }
 
-    private fun dispatchEventAbilities(side: Int, trigger: String, ailment: Ailment? = null) {
+    private fun dispatchEventAbilities(side: Int, trigger: String, ailment: Ailment? = null, isCritical: Boolean? = null) {
         if (trigger == "heal" && dispatchingHealTrigger) return
         if (trigger == "debuff_applied" && dispatchingDebuffTrigger) return
         if (trigger == "heal") dispatchingHealTrigger = true
@@ -940,6 +940,8 @@ class CombatEngine {
                 }
                 val requiredAilment = item.ability.extra["ailment"]?.toString()
                 if (requiredAilment != null && (ailment == null || !ailment.name.equals(requiredAilment, true))) continue
+                if (trigger == "crit" && item.ability.effectType != "chance_self_burn_on_non_crit" && isCritical != true) continue
+                if (trigger == "crit" && item.ability.effectType == "chance_self_burn_on_non_crit" && isCritical == null) continue
                 if (!conditionsPass(item.ability, towers[side], slot)) continue
                 item.triggerCount++
                 when (item.ability.effectType) {
@@ -953,6 +955,15 @@ class CombatEngine {
                         val target = Ailment.values().firstOrNull { it.name.equals(name, true) }
                         val amount = item.ability.extra["amount"]?.toString()?.toIntOrNull() ?: 1
                         if (target != null) addAilment(1 - side, target, amount)
+                    }
+                    "chance_self_burn_on_non_crit" -> {
+                        if (isCritical == true) {
+                            addAilment(1 - side, Ailment.BURN, 1)
+                        } else if (isCritical == false &&
+                            Random.nextDouble() * 100.0 < (item.ability.extra["chance_percent"]?.toString()?.toDoubleOrNull() ?: 5.0)
+                        ) {
+                            addAilment(side, Ailment.BURN, item.ability.extra["burn"]?.toString()?.toIntOrNull() ?: 1)
+                        }
                     }
                     "ailment_if_position_type", "left_magic_enemy_poison" -> {
                         val name = if (item.ability.effectType == "left_magic_enemy_poison") "poison"
