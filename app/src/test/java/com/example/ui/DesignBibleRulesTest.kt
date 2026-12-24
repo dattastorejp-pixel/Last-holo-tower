@@ -263,10 +263,12 @@ class DesignBibleRulesTest {
   }
 
   @Test
-  fun `every non-consumable catalogue ability has a recognized resolver`() {
+  fun `every non-consumable catalogue ability has a recognized resolver`() = runBlocking {
     val app = ApplicationProvider.getApplicationContext<Application>()
-    val csv = app.assets.open("item_list.csv").bufferedReader().use { it.readText() }
-    val items = ItemRepository.parseCsvText(csv)
+    val db = HoloTowerDatabase.getInstance(app)
+    val repo = ItemRepository(db.itemDao(), app)
+    repo.ensureSeeded()
+    val items = repo.allItems.first()
     val unresolved = items.filter {
       it.ability.isNotBlank() && !it.itemType.equals("Consumable", ignoreCase = true)
     }.filter {
