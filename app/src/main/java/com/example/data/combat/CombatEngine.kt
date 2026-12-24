@@ -1136,8 +1136,21 @@ class CombatEngine {
         if (!conditionsPass(item.ability, towers[side], slot)) return
         item.triggerCount++
         val maxHpBonus = item.ability.extra["max_hp_bonus"]?.toString()?.toDoubleOrNull()
+            ?: if (item.ability.effectType == "max_hp") item.ability.extra["amount"]?.toString()?.toDoubleOrNull() else null
         if (maxHpBonus != null) {
             changeMaxHp(side, maxHpBonus)
+        }
+        if (item.ability.effectType == "permanent_charge") {
+            val position = item.ability.extra["position"]?.toString() ?: "above"
+            val targetSlot = resolvePositions(position, slot).firstOrNull() ?: -1
+            val target = towers[side].items.getOrNull(targetSlot)
+            if (target != null && target.maxCharges > 0) {
+                val amount = item.ability.extra["amount"]?.toString()?.toIntOrNull() ?: 1
+                target.maxCharges += amount
+                target.charges += amount
+                target.active = target.charges > 0
+                towers[side].items[targetSlot] = target
+            }
         }
         val permanentBuffs = item.ability.extra["permanent_buffs"] as? Map<*, *> ?: emptyMap<Any?, Any?>()
         for ((statName, amount) in permanentBuffs) {
