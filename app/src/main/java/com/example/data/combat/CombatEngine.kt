@@ -945,8 +945,9 @@ class CombatEngine {
                 if (!conditionsPass(item.ability, towers[side], slot)) continue
                 item.triggerCount++
                 when (item.ability.effectType) {
-                    "stat_buff" -> {
-                        val stat = item.ability.extra["stat"]?.toString() ?: "damage"
+                    "stat_buff", "gain_stat_if_position_type", "gain_self_stat" -> {
+                        val stat = item.ability.extra["stat"]?.toString()
+                            ?: item.ability.extra["stat_name"]?.toString() ?: "damage"
                         val amount = item.ability.extra["amount"]?.toString()?.toDoubleOrNull() ?: 1.0
                         addBonus(item, stat, amount, item.ability.duration)
                     }
