@@ -22,6 +22,7 @@ import com.example.data.db.HoloTowerDatabase
 import com.example.data.db.ItemDrawableRegistry
 import com.example.data.db.ItemRepository
 import com.example.data.db.OwnedItem
+import com.example.data.db.ItemStarMerger
 import com.example.data.combat.BattleRunner
 import com.example.data.combat.BattleRunner.BattleOutcomeDelta
 import com.example.data.combat.CombatEngine
@@ -699,14 +700,6 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
           shopState = shop.copy(statusBanner = "Need $price Gold to buy ${item.name}."),
         )
       }
-      val emptyTowerIdx = shop.towerSlots.indexOfFirst { it == null }
-      val emptyBenchIdx = shop.benchSlots.indexOfFirst { it == null }
-      if (emptyTowerIdx == -1 && emptyBenchIdx == -1) {
-        return@update state.copy(
-          shopState = shop.copy(statusBanner = "3x3 Tower & Bench are full! Sell an item first."),
-        )
-      }
-
       val ownedItem = OwnedItem(item, price)
       if (item.itemType.lowercase() == "consumable") {
         val nextConsumables = shop.consumableInventory + ownedItem
@@ -723,24 +716,30 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
         )
       }
 
-      val nextTower = shop.towerSlots.toMutableList()
-      val nextBench = shop.benchSlots.toMutableList()
-      if (emptyTowerIdx != -1) {
-        nextTower[emptyTowerIdx] = ownedItem
-      } else {
-        nextBench[emptyBenchIdx] = ownedItem
-      }
+      val mergedInventory = ItemStarMerger.addAndMerge(
+        towerSlots = shop.towerSlots,
+        benchSlots = shop.benchSlots,
+        incoming = ownedItem,
+        catalogue = state.items,
+      ) ?: return@update state.copy(
+        shopState = shop.copy(statusBanner = "3x3 Tower & Bench are full! Sell an item first."),
+      )
       val nextOffers = shop.shopOffers.toMutableList().apply { this[offerIndex] = null }
+      val mergeMessage = if (mergedInventory.merges > 0) {
+        " Auto-merged ${mergedInventory.merges} pair${if (mergedInventory.merges == 1) "" else "s"}."
+      } else {
+        ""
+      }
 
       state.copy(
         shopState = shop.copy(
           gold = shop.gold - price,
-          towerSlots = nextTower,
-          benchSlots = nextBench,
+          towerSlots = mergedInventory.towerSlots,
+          benchSlots = mergedInventory.benchSlots,
           shopOffers = nextOffers,
           selectedTowerIndex = null,
           selectedBenchIndex = null,
-          statusBanner = "Placed ${item.name} into ${if (emptyTowerIdx != -1) "Tower slot ${emptyTowerIdx + 1}" else "Bench"}.",
+          statusBanner = "Purchased ${item.name}.$mergeMessage",
         ),
       )
     }
