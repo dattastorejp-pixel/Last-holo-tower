@@ -304,6 +304,32 @@ class DesignBibleRulesTest {
   }
 
   @Test
+  fun `structured standard payload resolves its description instead of passing as a no-op`() {
+    val item = GameItemEntity(
+      id = 9999,
+      name = "Structured Standard",
+      drawableKey = "test_item",
+      tags = "JP GEN0",
+      packId = "gen0",
+      itemType = "Magic",
+      cost = 10,
+      ability = "Battle Start: Grant +1 Block if the item immediately to the left has Item Type Magic.",
+      rarityTierName = "COMMON",
+      abilityTrigger = "on_battle_start",
+      abilityDataJson = """{"trigger":"on_battle_start","effect":"standard","text":"Battle Start: Grant +1 Block if the item immediately to the left has Item Type Magic."}""",
+    )
+
+    val ability = CombatAbilityData.fromEntity(item)
+
+    assertNotNull(ability)
+    assertEquals("gain_block_if_position_type", ability!!.effectType)
+    assertEquals("on_battle_start", ability.trigger)
+    assertEquals(1, ability.extra["block"])
+    val conditions = ability.extra["conditions"] as List<*>
+    assertEquals("left", (conditions.first() as Map<*, *>)["position"])
+  }
+
+  @Test
   fun `explicit rarity and Crit Resistance columns are parsed`() {
     val header = "Name,Damage,Cooldown,Charge,Crit,Multicast,Poison,Burn,Bleed,Shock,Shield,Heal,Lifesteal,Tags,Item Type,Cost,Ability,Ability Trigger,Ability Data JSON,Rarity,Crit Resistance"
     val row = (listOf("Resistant Relic") + List(12) { "" } + listOf("JP GEN0", "Magic", "30", "", "battle_start", "", "LEGENDARY", "25")).joinToString(",")
