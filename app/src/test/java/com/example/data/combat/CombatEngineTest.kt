@@ -145,7 +145,8 @@ class CombatEngineTest {
       enemyMaxHp = 1000.0,
     )
 
-    engine.step(0.55)
+    // Combat activations have a 1.0s minimum cooldown, even when the item data is lower.
+    engine.step(1.05)
 
     val bonuses = engine.getTemporaryBonusStats(0)
     assertEquals(1.0, bonuses[0]?.get("multicast") ?: 0.0, 0.001)
