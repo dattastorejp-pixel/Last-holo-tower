@@ -28,12 +28,31 @@ object CombatAbilityData {
         val effect = json.optString("effect").trim()
         require(effect.isNotEmpty()) { "Structured ability for ${entity.name} is missing 'effect'." }
 
+        val trigger = json.optString("trigger", entity.abilityTrigger).ifBlank { entity.abilityTrigger }
+        val target = json.optString("target", "self")
+        val structuredDuration = json.optString("duration", "")
+        val structuredExtra = json.optJSONObject("extra")?.toValueMap() ?: emptyMap()
+
+        // "standard" is a catalogue payload marker, not an executable effect.
+        // Resolve its human-readable text through the compatibility parser so
+        // catalogue rows cannot pass validation while silently doing nothing.
+        if (effect == "standard") {
+            val description = json.optString("text").ifBlank { entity.ability }
+            val legacy = fromLegacyDescription(description, trigger)
+            return legacy.copy(
+                trigger = trigger,
+                target = target,
+                duration = structuredDuration.ifBlank { legacy.duration },
+                extra = legacy.extra + structuredExtra,
+            )
+        }
+
         return CombatAbility(
             effectType = effect,
-            trigger = json.optString("trigger", entity.abilityTrigger).ifBlank { entity.abilityTrigger },
-            target = json.optString("target", "self"),
-            duration = json.optString("duration", "current_battle"),
-            extra = json.optJSONObject("extra")?.toValueMap() ?: emptyMap(),
+            trigger = trigger,
+            target = target,
+            duration = structuredDuration.ifBlank { "current_battle" },
+            extra = structuredExtra,
         )
     }
 
