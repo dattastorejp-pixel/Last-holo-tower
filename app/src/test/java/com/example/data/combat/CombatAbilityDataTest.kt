@@ -73,13 +73,15 @@ class CombatAbilityDataTest {
         val item = entity(
             trigger = "on_crit",
             starTier = 2,
-            data = """{"trigger":"on_crit","effect":"stat_buff","stat":"damage","amount":3,"duration":"permanent","cd_reduce":0.2}""",
+            data = """{"trigger":"on_crit","effect":"stat_buff","stat":"damage","amount":3,"duration":"permanent","cd_reduce":0.2,"extra":{"conditions":[{"count_item_type":"Mascot","operator":">=","value":2}]}}""",
         )
 
         val ability = CombatAbilityData.fromEntity(item)
 
         assertEquals(12, ability!!.extra["amount"])
         assertEquals(0.2, ability.extra["cd_reduce"].toString().toDouble(), 0.001)
+        val conditions = ability.extra["conditions"] as List<*>
+        assertEquals(2, (conditions.first() as Map<*, *>)["value"])
     }
 
     @Test
