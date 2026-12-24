@@ -35,6 +35,8 @@ class CombatEngine {
     private var newMaxTowerHp = 0
     private var playerMaxHpDelta = 0.0
     private val bleedHoldTicks = intArrayOf(0, 0)
+    private var dispatchingHealTrigger = false
+    private var dispatchingDebuffTrigger = false
     private var initialSnapshots: List<TowerSnapshot> = emptyList()
 
     private data class DamageResolution(val hpDamage: Double, val absorbed: Double) {
@@ -400,6 +402,11 @@ class CombatEngine {
             }
         }
 
+        if (poison > 0) dispatchEventAbilities(side, "debuff_applied", Ailment.POISON)
+        if (burn > 0) dispatchEventAbilities(side, "debuff_applied", Ailment.BURN)
+        if (bleed > 0) dispatchEventAbilities(side, "debuff_applied", Ailment.BLEED)
+        if (shock > 0) dispatchEventAbilities(side, "debuff_applied", Ailment.SHOCK)
+
         val foodBonus = if (isPlayer && item.hasType("Food")) modifiers.foodHealFlat.toDouble() else 0.0
         val heal = item.stat("heal") + foodBonus
         if (heal >= 0.0) {
@@ -419,6 +426,7 @@ class CombatEngine {
         }
 
         if (isCritical) {
+            dispatchEventAbilities(side, "crit")
             if (abilityType == "bleed_on_crit") {
                 val critBleed = item.ability.extra["bleed"]?.toString()?.toIntOrNull() ?: 3
                 addAilment(enemySide, Ailment.BLEED, critBleed)
@@ -795,8 +803,84 @@ class CombatEngine {
         if (amount <= 0.0) return
         val maxHp = towers[side].maxHp
         val cap = maxHp * (if (allowOvercap && side == 0) modifiers.overheatCap else if (allowOvercap) 1.5 else 1.0)
-        if (towers[side].hp < cap) {
-            towers[side].hp = min(cap, towers[side].hp + amount)
+        val before = towers[side].hp
+        if (before < cap) {
+            towers[side].hp = min(cap, before + amount)
+        }
+        if (towers[side].hp > before) dispatchEventAbilities(side, "heal")
+    }
+
+    private fun dispatchEventAbilities(side: Int, trigger: String, ailment: Ailment? = null) {
+        if (trigger == "heal" && dispatchingHealTrigger) return
+        if (trigger == "debuff_applied" && dispatchingDebuffTrigger) return
+        if (trigger == "heal") dispatchingHealTrigger = true
+        if (trigger == "debuff_applied") dispatchingDebuffTrigger = true
+        try {
+            for (slot in 0 until 9) {
+                val item = towers[side].items[slot] ?: continue
+                if (normalizeTrigger(item.ability.trigger) != trigger) continue
+                val requiredAilment = item.ability.extra["ailment"]?.toString()
+                if (requiredAilment != null && (ailment == null || !ailment.name.equals(requiredAilment, true))) continue
+                if (!conditionsPass(item.ability, towers[side], slot)) continue
+                item.triggerCount++
+                when (item.ability.effectType) {
+                    "stat_buff" -> {
+                        val stat = item.ability.extra["stat"]?.toString() ?: "damage"
+                        val amount = item.ability.extra["amount"]?.toString()?.toDoubleOrNull() ?: 1.0
+                        addBonus(item, stat, amount, item.ability.duration)
+                    }
+                    "ailment_on_crit" -> {
+                        val name = item.ability.extra["ailment"]?.toString() ?: "burn"
+                        val target = Ailment.values().firstOrNull { it.name.equals(name, true) }
+                        val amount = item.ability.extra["amount"]?.toString()?.toIntOrNull() ?: 1
+                        if (target != null) addAilment(1 - side, target, amount)
+                    }
+                    "ailment_if_position_type", "left_magic_enemy_poison" -> {
+                        val name = if (item.ability.effectType == "left_magic_enemy_poison") "poison"
+                            else item.ability.extra["ailment"]?.toString() ?: "poison"
+                        val target = Ailment.values().firstOrNull { it.name.equals(name, true) }
+                        val amount = item.ability.extra["enemy_poison"]?.toString()?.toIntOrNull()
+                            ?: item.ability.extra["amount"]?.toString()?.toIntOrNull() ?: 1
+                        if (target != null) addAilment(1 - side, target, amount)
+                    }
+                    "heal_if_position_type", "heal_if_adjacent_type" -> {
+                        val requiredType = item.ability.extra["required_item_type"]?.toString() ?: "Mascot"
+                        val positions = item.ability.extra["conditions"] as? List<*>
+                        val hasMatch = if (!positions.isNullOrEmpty()) {
+                            conditionsPass(item.ability, towers[side], slot)
+                        } else {
+                            resolvePositions("adjacent", slot).any { slotHasType(side, it, requiredType) }
+                        }
+                        if (hasMatch) {
+                            heal(side, item.ability.extra["heal"]?.toString()?.toDoubleOrNull() ?: 2.0)
+                        }
+                    }
+                    "heal_per_enemy_poison", "heal_per_enemy_poison_and_cleanse" -> {
+                        val poisonCount = towers[1 - side].ailments[Ailment.POISON] ?: 0
+                        val perStack = item.ability.extra["heal_per_stack"]?.toString()?.toDoubleOrNull() ?: 2.0
+                        val maxHeal = item.ability.extra["maximum_heal"]?.toString()?.toDoubleOrNull() ?: Double.POSITIVE_INFINITY
+                        heal(side, min(poisonCount * perStack, maxHeal))
+                        if (item.ability.effectType.endsWith("_and_cleanse")) {
+                            Ailment.values().forEach { towers[side].ailments[it] = 0 }
+                        }
+                    }
+                    "chain_trigger", "block_and_chain" -> {
+                        if (item.ability.effectType == "block_and_chain") {
+                            towers[side].block += item.ability.extra["block"]?.toString()?.toDoubleOrNull() ?: 0.0
+                        }
+                        val position = item.ability.extra["position"]?.toString() ?: "above"
+                        val targetSlot = resolvePositions(position, slot).firstOrNull() ?: -1
+                        val requiredType = item.ability.extra["item_type"]?.toString()
+                        if (targetSlot >= 0 && (requiredType == null || slotHasType(side, targetSlot, requiredType))) {
+                            resolveChainBranch(side, slot, targetSlot)
+                        }
+                    }
+                }
+                towers[side].items[slot] = item
+            }
+        } finally {
+            if (trigger == "heal") dispatchingHealTrigger = false
+            if (trigger == "debuff_applied") dispatchingDebuffTrigger = false
         }
     }
 
