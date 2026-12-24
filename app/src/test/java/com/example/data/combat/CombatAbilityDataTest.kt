@@ -51,6 +51,35 @@ class CombatAbilityDataTest {
     }
 
     @Test
+    fun `structured top-level parameters are preserved for runtime resolution`() {
+        val item = entity(
+            trigger = "on_crit",
+            data = """{"trigger":"on_crit","effect":"stat_buff","stat":"damage","amount":3,"target":"self","duration":"permanent"}""",
+        )
+
+        val ability = CombatAbilityData.fromEntity(item)
+
+        assertNotNull(ability)
+        assertEquals("stat_buff", ability!!.effectType)
+        assertEquals("damage", ability.extra["stat"])
+        assertEquals(3, ability.extra["amount"])
+        assertEquals("permanent", ability.duration)
+    }
+
+    @Test
+    fun `scaled item description takes precedence over stale standard payload text`() {
+        val item = entity(
+            description = "On trigger: Heal +4 per Poison stack on the enemy tower.",
+            data = """{"trigger":"on_activate","effect":"standard","text":"On trigger: Heal +1 per Poison stack on the enemy tower."}""",
+        )
+
+        val ability = CombatAbilityData.fromEntity(item)
+
+        assertEquals("heal_per_enemy_poison", ability!!.effectType)
+        assertEquals(4.0, ability.extra["heal_per_stack"].toString().toDouble(), 0.001)
+    }
+
+    @Test
     fun `structured standard payload resolves description instead of becoming a no-op`() {
         val item = entity(
             trigger = "on_battle_start",
