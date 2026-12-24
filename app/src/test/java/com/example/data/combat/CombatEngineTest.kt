@@ -175,8 +175,8 @@ class CombatEngineTest {
   @Test
   fun `on debuff applied stat buff is dispatched for matching ailment`() {
     val engine = CombatEngine()
-    val poisoner = item("poison_event", damage = 5000.0, cooldown = 0.5).copy(
-      baseStats = item("poison_event_stats").baseStats.copy(poison = 2),
+    val poisoner = item("poison_event", damage = 1000.0, cooldown = 0.5).copy(
+      baseStats = item("poison_event_stats").baseStats.copy(damage = 1000.0, poison = 2),
       ability = CombatAbility(
         effectType = "stat_buff",
         trigger = "on_debuff_applied",
@@ -187,8 +187,7 @@ class CombatEngineTest {
     val result = engine.startBattle(
       playerItems = listOf(poisoner),
       enemyItems = listOf(item("target", damage = 0.0, cooldown = 999.0)),
-      playerMaxHp = 100.0,
-      enemyMaxHp = 10000.0,
+      playerMaxHp = 10000.0,
     )
     assertTrue((result.permanentBonuses["poison_event"]?.get("damage") ?: 0.0) > 0.0)
   }
