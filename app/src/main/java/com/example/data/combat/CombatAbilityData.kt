@@ -80,6 +80,7 @@ object CombatAbilityData {
         } else emptyMap()
 
         val effect = when {
+            text.contains("maximum hp") && text.contains("battle end") -> "battle_end_max_hp"
             text.contains("heal") && text.contains("poison") -> "heal_per_enemy_poison"
             text.contains("magic") && text.contains("poison") && text.contains("left") -> "left_magic_enemy_poison"
             text.contains("chance") && text.contains("self") && text.contains("poison") -> "enemy_poison_ramp_and_chance_self_poison"
@@ -93,7 +94,7 @@ object CombatAbilityData {
             text.contains("give") && text.contains("damage") && (text.contains("left") || text.contains("right")) -> "buff_position_stat"
             text.contains("give") && text.contains("shield") && text.contains("adjacent") && itemType != null -> "buff_adjacent_type_stat"
             text.contains("inflict") && ailment != null && text.contains("adjacent") && itemType != null -> "ailment_if_adjacent_type"
-            text.contains("inflict") && ailment != null && itemType != null && (text.contains("left") || text.contains("right")) -> "ailment_if_position_type"
+            text.contains("inflict") && ailment != null && itemType != null && position != "self" -> "ailment_if_position_type"
             text.contains("gain") && text.contains("shield") && text.contains("bottom") && text.contains("left") && text.contains("right") && itemType != null -> "adjacent_type_count_shield"
             text.contains("gain") && text.contains("shield") && text.contains("adjacent") && itemType != null -> "gain_block_if_adjacent_type"
             text.contains("gain") && text.contains("shield") && itemType != null && position != "self" -> "gain_block_if_position_type"
@@ -132,6 +133,7 @@ object CombatAbilityData {
                 }
             }
             "left_magic_enemy_poison" -> extra["enemy_poison"] = amount
+            "battle_end_max_hp" -> extra["max_hp_bonus"] = amount
             "enemy_poison_ramp_and_chance_self_poison" -> {
                 extra["self_poison_chance_percent"] = Regex("""(\d+)\s*%""").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 30.0
                 extra["self_poison"] = 1
