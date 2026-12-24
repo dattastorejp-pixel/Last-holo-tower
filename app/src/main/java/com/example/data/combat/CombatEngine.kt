@@ -477,6 +477,83 @@ class CombatEngine {
         towers[ownSide].items[slot] = item
 
         when (abilityType) {
+            "self_and_enemy_shock" -> {
+                val scale = item.ability.extra["scaling"]?.toString()?.toIntOrNull() ?: 1
+                addAilment(ownSide, Ailment.SHOCK, (item.ability.extra["self_shock"]?.toString()?.toIntOrNull() ?: 0) + (item.triggerCount - 1) * scale)
+                addAilment(enemySide, Ailment.SHOCK, (item.ability.extra["enemy_shock"]?.toString()?.toIntOrNull() ?: 0) + (item.triggerCount - 1) * scale)
+            }
+            "buff_and_chain_trigger" -> {
+                val position = item.ability.extra["position"]?.toString() ?: "above"
+                val targetSlot = resolvePositions(position, slot).firstOrNull() ?: -1
+                if (targetSlot >= 0) {
+                    val stat = item.ability.extra["stat"]?.toString() ?: "crit"
+                    addBonusToSlot(ownSide, targetSlot, stat, item.ability.extra["amount"]?.toString()?.toDoubleOrNull() ?: 0.0, item.ability.duration)
+                    resolveChainBranch(ownSide, slot, targetSlot)
+                }
+            }
+            "lifesteal_buff" -> addBonus(item, "lifesteal", item.ability.extra["amount"]?.toString()?.toDoubleOrNull() ?: 0.0, item.ability.duration)
+            "cleanse_all" -> {
+                val position = item.ability.extra["position"]?.toString() ?: "above"
+                val targetSlot = resolvePositions(position, slot).firstOrNull() ?: -1
+                val requiredType = item.ability.extra["item_type"]?.toString()
+                if (targetSlot >= 0 && (requiredType == null || slotHasType(ownSide, targetSlot, requiredType))) {
+                    val amount = item.ability.extra["amount"]?.toString()?.toIntOrNull() ?: 1
+                    Ailment.values().forEach { ailment ->
+                        towers[ownSide].ailments[ailment] = max(0, (towers[ownSide].ailments[ailment] ?: 0) - amount)
+                    }
+                }
+            }
+            "block_and_crit_resist" -> {
+                towers[ownSide].block += item.ability.extra["block"]?.toString()?.toDoubleOrNull() ?: 0.0
+                addBonus(item, "crit_resistance", item.ability.extra["crit_resistance"]?.toString()?.toDoubleOrNull() ?: 0.0, item.ability.duration)
+            }
+            "heal_per_enemy_poison_and_cleanse" -> {
+                val poisonCount = towers[enemySide].ailments[Ailment.POISON] ?: 0
+                val perStack = item.ability.extra["heal_per_stack"]?.toString()?.toDoubleOrNull() ?: 2.0
+                val maxHeal = item.ability.extra["max_heal"]?.toString()?.toDoubleOrNull() ?: Double.POSITIVE_INFINITY
+                heal(ownSide, min(poisonCount * perStack, maxHeal))
+                val cleanse = item.ability.extra["cleanse_poison"]?.toString()?.toIntOrNull() ?: 0
+                towers[ownSide].ailments[Ailment.POISON] = max(0, (towers[ownSide].ailments[Ailment.POISON] ?: 0) - cleanse)
+            }
+            "restore_charge_and_chain" -> {
+                val position = item.ability.extra["position"]?.toString() ?: "right"
+                val targetSlot = resolvePositions(position, slot).firstOrNull() ?: -1
+                val target = towers[ownSide].items.getOrNull(targetSlot)
+                if (target != null && target.maxCharges > 0) {
+                    val restore = item.ability.extra["amount"]?.toString()?.toIntOrNull() ?: 1
+                    target.charges = min(target.maxCharges, target.charges + restore)
+                    target.active = target.charges > 0
+                    towers[ownSide].items[targetSlot] = target
+                    resolveChainBranch(ownSide, slot, targetSlot)
+                }
+            }
+            "cooldown_reduce_and_freeze", "cd_reduce_and_delay" -> {
+                val reduction = item.ability.extra["cd_reduce"]?.toString()?.toDoubleOrNull() ?: 0.2
+                item.nextActivationAt = max(elapsed + 1.0, item.nextActivationAt - reduction)
+                val delay = item.ability.extra["freeze_sec"]?.toString()?.toDoubleOrNull()
+                    ?: item.ability.extra["delay_sec"]?.toString()?.toDoubleOrNull() ?: 0.4
+                val candidates = towers[enemySide].items.withIndex().filter { it.value != null && it.value!!.active }
+                candidates.randomOrNull()?.value?.let { target ->
+                    target.nextActivationAt = max(elapsed, target.nextActivationAt) + delay
+                }
+            }
+            "charge_and_cd_reduce" -> {
+                val position = item.ability.extra["position"]?.toString() ?: "right"
+                val targetSlot = resolvePositions(position, slot).firstOrNull() ?: -1
+                val target = towers[ownSide].items.getOrNull(targetSlot)
+                if (target != null && target.maxCharges > 0) {
+                    val restore = item.ability.extra["charge"]?.toString()?.toIntOrNull() ?: 1
+                    target.charges = min(target.maxCharges, target.charges + restore)
+                    target.active = target.charges > 0
+                    val reduction = item.ability.extra["cd_reduce"]?.toString()?.toDoubleOrNull() ?: 0.2
+                    target.nextActivationAt = max(elapsed + 1.0, target.nextActivationAt - reduction)
+                    towers[ownSide].items[targetSlot] = target
+                }
+            }
+            "block_and_crit_mult" -> {
+                towers[ownSide].block += item.ability.extra["block"]?.toString()?.toDoubleOrNull() ?: 0.0
+                addBonus(item, "crit_multiplier_bonus", item.ability.extra["crit_mult_bonus"]?.toString()?.toDoubleOrNull() ?: 0.0, item.ability.duration)
+            }
             "conditional_block" -> {
                 val position = item.ability.extra["position"]?.toString() ?: "above"
                 val targetSlot = resolvePositions(position, slot).firstOrNull() ?: -1
