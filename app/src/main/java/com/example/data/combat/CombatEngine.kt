@@ -1181,6 +1181,12 @@ class CombatEngine {
                 towers[side].items[targetSlot] = target
             }
         }
+        if (item.ability.effectType in setOf("gain_stat_if_position_type", "gain_self_stat", "stat_buff")) {
+            val statName = item.ability.extra["stat_name"]?.toString()
+                ?: item.ability.extra["stat"]?.toString()
+            val amount = item.ability.extra["amount"]?.toString()?.toDoubleOrNull()
+            if (statName != null && amount != null) addBonus(item, statName, amount, "permanent")
+        }
         val permanentBuffs = item.ability.extra["permanent_buffs"] as? Map<*, *> ?: emptyMap<Any?, Any?>()
         for ((statName, amount) in permanentBuffs) {
             addBonus(item, statName.toString(), amount.toString().toDoubleOrNull() ?: 0.0, "permanent")
