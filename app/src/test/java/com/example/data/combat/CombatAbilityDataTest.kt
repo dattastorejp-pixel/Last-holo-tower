@@ -17,6 +17,7 @@ class CombatAbilityDataTest {
         description: String = "",
         trigger: String = "on_activate",
         data: String = "",
+        starTier: Int = 0,
     ) = GameItemEntity(
         id = 1,
         name = "Test Relic",
@@ -29,6 +30,7 @@ class CombatAbilityDataTest {
         rarityTierName = "COMMON",
         abilityTrigger = trigger,
         abilityDataJson = data,
+        starTier = starTier,
     )
 
     @Test
@@ -64,6 +66,20 @@ class CombatAbilityDataTest {
         assertEquals("damage", ability.extra["stat"])
         assertEquals(3, ability.extra["amount"])
         assertEquals("permanent", ability.duration)
+    }
+
+    @Test
+    fun `structured numeric parameters scale with star tier while cooldowns stay fixed`() {
+        val item = entity(
+            trigger = "on_crit",
+            starTier = 2,
+            data = """{"trigger":"on_crit","effect":"stat_buff","stat":"damage","amount":3,"duration":"permanent","cd_reduce":0.2}""",
+        )
+
+        val ability = CombatAbilityData.fromEntity(item)
+
+        assertEquals(12, ability!!.extra["amount"])
+        assertEquals(0.2, ability.extra["cd_reduce"].toString().toDouble(), 0.001)
     }
 
     @Test
