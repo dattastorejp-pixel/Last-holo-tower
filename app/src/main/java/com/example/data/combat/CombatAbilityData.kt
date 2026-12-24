@@ -41,6 +41,9 @@ object CombatAbilityData {
             }
             putAll(json.optJSONObject("extra")?.toValueMap() ?: emptyMap())
         }
+        if (trigger.removePrefix("on_") == "debuff_applied" && effect == "left_magic_enemy_poison") {
+            structuredExtra["ailment"] = "poison"
+        }
 
         // "standard" is a catalogue payload marker, not an executable effect.
         // Resolve its human-readable text through the compatibility parser so
