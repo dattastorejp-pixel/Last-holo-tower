@@ -64,7 +64,7 @@ object CombatAbilityData {
             trigger = trigger,
             target = target,
             duration = structuredDuration.ifBlank { "current_battle" },
-            extra = structuredExtra,
+            extra = scaleStructuredExtra(structuredExtra, 1 shl entity.starTier.coerceIn(0, 2)),
         )
     }
 
@@ -229,6 +229,26 @@ object CombatAbilityData {
         }
         val duration = if (text.contains("permanent") || text.contains("for the rest of the run")) "permanent" else "current_battle"
         return CombatAbility(effectType = effect, trigger = trigger, duration = duration, extra = extra)
+    }
+
+    private fun scaleStructuredExtra(values: Map<String, Any>, multiplier: Int): Map<String, Any> {
+        if (multiplier == 1) return values
+        val fixedNumericKeys = setOf("cd_reduce", "freeze_sec", "delay_sec", "chance_percent", "self_poison_chance_percent")
+        fun scale(key: String, value: Any): Any = when (value) {
+            is Number -> if (key in fixedNumericKeys) value else {
+                val scaled = value.toDouble() * multiplier
+                if (value is Int || value is Long) scaled.toInt() else scaled
+            }
+            is Map<*, *> -> value.entries.associate { (nestedKey, nestedValue) ->
+                val name = nestedKey?.toString() ?: ""
+                name to if (nestedValue == null) "" else scale(name, nestedValue)
+            }
+            is List<*> -> value.map { nested ->
+                if (nested is Map<*, *>) scale(key, nested) else nested ?: ""
+            }
+            else -> value
+        }
+        return values.mapValues { (key, value) -> scale(key, value) }
     }
 
     private fun JSONObject.toValueMap(): Map<String, Any> {
