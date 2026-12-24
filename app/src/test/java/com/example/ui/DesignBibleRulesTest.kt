@@ -322,9 +322,9 @@ class DesignBibleRulesTest {
     val ability = CombatAbilityData.fromEntity(item)
 
     assertNotNull(ability)
-    assertEquals("gain_block_if_position_type", ability!!.effectType)
+    assertEquals("on_trigger_gain_block", ability!!.effectType)
     assertEquals("on_battle_start", ability.trigger)
-    assertEquals(1, ability.extra["block"])
+    assertEquals(1, ability.extra["block_bonus"])
     val conditions = ability.extra["conditions"] as List<*>
     assertEquals("left", (conditions.first() as Map<*, *>)["position"])
   }
