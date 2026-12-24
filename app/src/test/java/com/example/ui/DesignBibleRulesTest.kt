@@ -272,7 +272,9 @@ class DesignBibleRulesTest {
     val unresolved = items.filter {
       it.ability.isNotBlank() && !it.itemType.equals("Consumable", ignoreCase = true)
     }.filter {
-      CombatAbilityData.fromLegacyDescription(it.ability, it.abilityTrigger).effectType == "none"
+      val resolved = CombatAbilityData.fromEntity(it)
+        ?: CombatAbilityData.fromLegacyDescription(it.ability, it.abilityTrigger)
+      resolved.effectType == "none"
     }.map { it.name }
 
     assertTrue("Unmapped catalogue abilities: $unresolved", unresolved.isEmpty())
