@@ -477,6 +477,35 @@ class CombatEngine {
         towers[ownSide].items[slot] = item
 
         when (abilityType) {
+            "conditional_block" -> {
+                val position = item.ability.extra["position"]?.toString() ?: "above"
+                val targetSlot = resolvePositions(position, slot).firstOrNull() ?: -1
+                val requiredType = item.ability.extra["item_type"]?.toString() ?: "Mascot"
+                if (targetSlot >= 0 && slotHasType(ownSide, targetSlot, requiredType)) {
+                    towers[ownSide].block += item.ability.extra["amount"]?.toString()?.toDoubleOrNull() ?: 0.0
+                }
+            }
+            "enemy_burn" -> {
+                addAilment(enemySide, Ailment.BURN, item.ability.extra["amount"]?.toString()?.toIntOrNull() ?: 0)
+                towers[ownSide].block += item.ability.extra["on_activate_block"]?.toString()?.toDoubleOrNull() ?: 0.0
+            }
+            "enemy_poison" -> addAilment(enemySide, Ailment.POISON, item.ability.extra["amount"]?.toString()?.toIntOrNull() ?: 0)
+            "crit_and_multicast" -> {
+                val position = item.ability.extra["position"]?.toString() ?: "left"
+                val targetSlot = resolvePositions(position, slot).firstOrNull() ?: -1
+                val requiredType = item.ability.extra["item_type"]?.toString()
+                if (targetSlot >= 0 && (requiredType == null || slotHasType(ownSide, targetSlot, requiredType))) {
+                    addBonusToSlot(ownSide, targetSlot, "crit", item.ability.extra["crit"]?.toString()?.toDoubleOrNull() ?: 0.0, "current_battle")
+                    addBonusToSlot(ownSide, targetSlot, "multicast", item.ability.extra["multicast"]?.toString()?.toDoubleOrNull() ?: 0.0, "current_battle")
+                }
+            }
+            "multicast_buff" -> addBonus(item, "multicast", item.ability.extra["amount"]?.toString()?.toDoubleOrNull() ?: 1.0, "current_battle")
+            "permanent_heal" -> {
+                val amount = item.ability.extra["amount"]?.toString()?.toDoubleOrNull() ?: 1.0
+                addBonus(item, "heal", amount, "permanent")
+                val poisonCount = towers[enemySide].ailments[Ailment.POISON] ?: 0
+                heal(ownSide, poisonCount * amount)
+            }
             "on_trigger_gain_block" -> {
                 towers[ownSide].block += item.ability.extra["block_bonus"]?.toString()?.toDoubleOrNull() ?: 1.0
             }
