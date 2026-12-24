@@ -26,6 +26,7 @@ import com.example.data.db.ItemStarMerger
 import com.example.data.combat.BattleRunner
 import com.example.data.combat.BattleRunner.BattleOutcomeDelta
 import com.example.data.combat.CombatEngine
+import com.example.data.combat.CombatAbilityData
 import com.example.data.combat.EnemyTowerGenerator
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -1072,6 +1073,45 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
       val resetRerollCost = (3 * (1.0 - modifiers.rerollDiscount)).toInt().coerceAtLeast(1)
       val awardedIncome = calculateDailyIncome(shop.level, modifiers)
       val nextXpCost = (shop.maxXp - shop.xp).coerceAtLeast(1)
+
+      fun applyDayStart(slots: List<OwnedItem?>): List<OwnedItem?> {
+        return slots.mapIndexed { index, owned ->
+          if (owned == null) return@mapIndexed null
+          val ability = CombatAbilityData.fromEntity(owned.entity)
+            ?: CombatAbilityData.fromLegacyDescription(owned.entity.ability, owned.entity.abilityTrigger)
+          if (owned.entity.abilityTrigger != "on_day_start") return@mapIndexed owned
+
+          val conditions = ability.extra["conditions"] as? List<*> ?: emptyList<Any?>()
+          val matches = conditions.all { raw ->
+            val condition = raw as? Map<*, *> ?: return@all false
+            val position = condition["position"]?.toString() ?: return@all false
+            val targetIndex = when (position) {
+              "left" -> if (index % 3 > 0) index - 1 else -1
+              "right" -> if (index % 3 < 2) index + 1 else -1
+              "above" -> if (index >= 3) index - 3 else -1
+              "below" -> if (index < slots.size - 3) index + 3 else -1
+              else -> -1
+            }
+            val target = slots.getOrNull(targetIndex) ?: return@all false
+            val requiredType = condition["item_type"]?.toString() ?: return@all false
+            target.entity.itemType.equals(requiredType, true) || requiredType in target.addedItemTypes
+          }
+          if (!matches) return@mapIndexed owned
+
+          val stat = when (ability.effectType) {
+            "permanent_heal" -> "heal"
+            "stat_buff" -> ability.extra["stat"]?.toString() ?: "damage"
+            else -> ability.extra["stat_name"]?.toString() ?: return@mapIndexed owned
+          }
+          val amount = ability.extra["amount"]?.toString()?.toDoubleOrNull() ?: return@mapIndexed owned
+          val bonuses = owned.permanentBonusStats.toMutableMap()
+          bonuses[stat] = (bonuses[stat] ?: 0.0) + amount
+          owned.copy(permanentBonusStats = bonuses)
+        }
+      }
+
+      val dayStartTower = applyDayStart(shop.towerSlots)
+      val dayStartBench = applyDayStart(shop.benchSlots)
       state.copy(
         shopState = shop.copy(
           day = nextDay,
@@ -1083,6 +1123,8 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
           consumableInventory = emptyList(),
           gold = shop.gold + awardedIncome,
           towerHp = shop.maxTowerHp,
+          towerSlots = dayStartTower,
+          benchSlots = dayStartBench,
           isFrozen = false,
           shopOffers = nextOffers,
           luckyCalloutItem = nextOffers.filterNotNull().maxByOrNull { it.cost }?.name ?: "Hololive Relic",
