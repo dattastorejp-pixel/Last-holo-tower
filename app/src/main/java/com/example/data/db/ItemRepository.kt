@@ -40,7 +40,7 @@ class ItemRepository(
 
       return rows.drop(1).mapIndexedNotNull { index, cols ->
         if (cols.isEmpty() || cols[0].isBlank()) return@mapIndexedNotNull null
-        val padded = cols + List((22 - cols.size).coerceAtLeast(0)) { "" }
+        val padded = cols + List((23 - cols.size).coerceAtLeast(0)) { "" }
 
         val name = padded[0].trim()
         val slug = name.lowercase()
@@ -48,7 +48,9 @@ class ItemRepository(
           .trim('_')
         val tags = padded[13].trim()
         val itemType = padded[14].trim().ifEmpty { "Mascot" }
-        val cost = padded[15].trim().toIntOrNull() ?: 25
+        val cost = parseWholeNumber(padded[15]) ?: 25
+        val starTier = padded[22].trim().toIntOrNull()?.coerceIn(0, 2) ?: 0
+        val catalogId = padded[21].trim().toIntOrNull()
         val ability = padded[16].replace("\u200B", "").trim()
         val abilityTrigger = padded[17].trim().ifEmpty { "on_activate" }
         val abilityDataJson = padded[18].trim()
@@ -68,21 +70,21 @@ class ItemRepository(
           }
 
         GameItemEntity(
-          id = padded[21].trim().toIntOrNull() ?: stableItemId(name),
+          id = uniqueItemId(catalogId, name, starTier),
           name = name,
           drawableKey = "img_${slug}_placeholder",
-          damage = padded[1].trim().toIntOrNull(),
+          damage = parseWholeNumber(padded[1]),
           cooldown = padded[2].trim().toDoubleOrNull(),
-          charge = padded[3].trim().toIntOrNull(),
-          crit = padded[4].trim().toIntOrNull(),
-          multicast = padded[5].trim().toIntOrNull(),
-          poison = padded[6].trim().toIntOrNull(),
-          burn = padded[7].trim().toIntOrNull(),
-          bleed = padded[8].trim().toIntOrNull(),
-          shock = padded[9].trim().toIntOrNull(),
-          shield = padded[10].trim().toIntOrNull(),
-          heal = padded[11].trim().toIntOrNull(),
-          lifesteal = padded[12].trim().toIntOrNull(),
+          charge = parseWholeNumber(padded[3]),
+          crit = parseWholeNumber(padded[4]),
+          multicast = parseWholeNumber(padded[5]),
+          poison = parseWholeNumber(padded[6]),
+          burn = parseWholeNumber(padded[7]),
+          bleed = parseWholeNumber(padded[8]),
+          shock = parseWholeNumber(padded[9]),
+          shield = parseWholeNumber(padded[10]),
+          heal = parseWholeNumber(padded[11]),
+          lifesteal = parseWholeNumber(padded[12]),
           tags = tags,
           packId = packId,
           secondaryPackId = secondaryPackId,
@@ -93,9 +95,22 @@ class ItemRepository(
           rarityTierName = rarity.name,
           abilityTrigger = abilityTrigger,
           abilityDataJson = abilityDataJson,
-          critResistance = padded[20].trim().toIntOrNull(),
+          critResistance = parseWholeNumber(padded[20]),
+          starTier = starTier,
         )
       }
+    }
+
+    private fun parseWholeNumber(value: String): Int? {
+      val text = value.trim()
+      return text.toIntOrNull() ?: text.toDoubleOrNull()
+        ?.takeIf { it.isFinite() && it % 1.0 == 0.0 && it >= Int.MIN_VALUE && it <= Int.MAX_VALUE }
+        ?.toInt()
+    }
+
+    private fun uniqueItemId(catalogId: Int?, name: String, starTier: Int): Int {
+      val baseId = catalogId ?: stableItemId(name)
+      return if (starTier == 0) baseId else stableItemId("$baseId:star:$starTier")
     }
 
     /**
