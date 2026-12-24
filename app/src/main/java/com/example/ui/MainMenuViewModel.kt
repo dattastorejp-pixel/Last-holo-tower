@@ -1113,7 +1113,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
             else -> ability.extra["stat_name"]?.toString() ?: if (description.contains("heal")) "heal" else return@mapIndexed owned
           }
           val amount = ability.extra["amount"]?.toString()?.toDoubleOrNull()
-            ?: Regex("""(?:\\+|gain\\s+)(\\d+)""").find(description)?.groupValues?.get(1)?.toDoubleOrNull()
+            ?: Regex("""(?:\+|gain\s+)(\d+)""").find(description)?.groupValues?.get(1)?.toDoubleOrNull()
             ?: return@mapIndexed owned
           val bonuses = owned.permanentBonusStats.toMutableMap()
           bonuses[stat] = (bonuses[stat] ?: 0.0) + amount
