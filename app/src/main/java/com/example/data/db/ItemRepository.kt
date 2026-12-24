@@ -7,6 +7,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.io.ByteArrayInputStream
+import java.util.Base64
+import java.util.zip.GZIPInputStream
 
 class ItemRepository(
   private val itemDao: ItemDao,
@@ -22,17 +25,14 @@ class ItemRepository(
   }
 
   internal fun parseCsvFromAssets(ctx: Context): List<GameItemEntity> {
-    val tieredAssets = listOf(
-      "item_list.csv" to 0,
-      "item_list_1star.csv" to 1,
-      "item_list_2star.csv" to 2,
-    )
-    return tieredAssets.flatMap { (assetName, starTier) ->
-      val csvText = ctx.assets.open(assetName).use { stream ->
-        BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).readText()
-      }
-      parseCsvText(csvText, starTier)
+    val encoded = ctx.assets.open("item_list.csv.gz.b64").use { stream ->
+      BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).readText()
     }
+    val compressed = Base64.getDecoder().decode(encoded)
+    val csvText = GZIPInputStream(ByteArrayInputStream(compressed)).use { stream ->
+      BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).readText()
+    }
+    return parseCsvText(csvText)
   }
 
   companion object {
@@ -41,13 +41,13 @@ class ItemRepository(
       "Fauna", "Mumei", "Gura", "Amelia", "Ao",
     )
 
-    fun parseCsvText(rawCsv: String, starTier: Int = 0): List<GameItemEntity> {
+    fun parseCsvText(rawCsv: String): List<GameItemEntity> {
       val rows = parseCsvRows(rawCsv.removePrefix("\uFEFF"))
       if (rows.size <= 1) return emptyList()
 
       return rows.drop(1).mapIndexedNotNull { index, cols ->
         if (cols.isEmpty() || cols[0].isBlank()) return@mapIndexedNotNull null
-        val padded = cols + List((22 - cols.size).coerceAtLeast(0)) { "" }
+        val padded = cols + List((23 - cols.size).coerceAtLeast(0)) { "" }
 
         val name = padded[0].trim()
         val slug = name.lowercase()
@@ -56,7 +56,7 @@ class ItemRepository(
         val tags = padded[13].trim()
         val itemType = padded[14].trim().ifEmpty { "Mascot" }
         val cost = parseWholeNumber(padded[15]) ?: 25
-        val tier = starTier.coerceIn(0, 2)
+        val starTier = padded[22].trim().toIntOrNull()?.coerceIn(0, 2) ?: 0
         val catalogId = padded[21].trim().toIntOrNull()
         val ability = padded[16].replace("\u200B", "").trim()
         val abilityTrigger = padded[17].trim().ifEmpty { "on_activate" }
@@ -77,7 +77,7 @@ class ItemRepository(
           }
 
         GameItemEntity(
-          id = uniqueItemId(catalogId, name, tier),
+          id = uniqueItemId(catalogId, name, starTier),
           name = name,
           drawableKey = "img_${slug}_placeholder",
           damage = parseWholeNumber(padded[1]),
@@ -103,7 +103,7 @@ class ItemRepository(
           abilityTrigger = abilityTrigger,
           abilityDataJson = abilityDataJson,
           critResistance = parseWholeNumber(padded[20]),
-          starTier = tier,
+          starTier = starTier,
         )
       }
     }
