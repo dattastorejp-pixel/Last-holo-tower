@@ -924,7 +924,15 @@ class CombatEngine {
         try {
             for (slot in 0 until 9) {
                 val item = towers[side].items[slot] ?: continue
-                if (normalizeTrigger(item.ability.trigger) != trigger) continue
+                val isSecondaryHeal = trigger == "heal" &&
+                    item.ability.extra["secondary_trigger"]?.toString()?.removePrefix("on_") == "heal"
+                if (normalizeTrigger(item.ability.trigger) != trigger && !isSecondaryHeal) continue
+                if (isSecondaryHeal && normalizeTrigger(item.ability.trigger) != trigger) {
+                    if (item.ability.extra["secondary_effect"]?.toString() == "block") {
+                        towers[side].block += item.ability.extra["secondary_amount"]?.toString()?.toDoubleOrNull() ?: 0.0
+                    }
+                    continue
+                }
                 val requiredAilment = item.ability.extra["ailment"]?.toString()
                 if (requiredAilment != null && (ailment == null || !ailment.name.equals(requiredAilment, true))) continue
                 if (!conditionsPass(item.ability, towers[side], slot)) continue
