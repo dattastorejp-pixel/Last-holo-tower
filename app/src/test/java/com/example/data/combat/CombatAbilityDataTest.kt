@@ -51,6 +51,24 @@ class CombatAbilityDataTest {
     }
 
     @Test
+    fun `structured standard payload resolves description instead of becoming a no-op`() {
+        val item = entity(
+            trigger = "on_battle_start",
+            description = "Battle Start: Grant +1 Block if the item immediately to the left has Item Type Magic.",
+            data = """{"trigger":"on_battle_start","effect":"standard","text":"Battle Start: Grant +1 Block if the item immediately to the left has Item Type Magic."}""",
+        )
+
+        val ability = CombatAbilityData.fromEntity(item)
+
+        assertNotNull(ability)
+        assertEquals("gain_block_if_position_type", ability!!.effectType)
+        assertEquals("on_battle_start", ability.trigger)
+        assertEquals(1, ability.extra["block"])
+        val conditions = ability.extra["conditions"] as List<*>
+        assertEquals("left", (conditions.first() as Map<*, *>)["position"])
+    }
+
+    @Test
     fun `legacy magic poison ability keeps its left item condition and amount`() {
         val ability = CombatAbilityData.fromLegacyDescription(
             "On trigger: If the item immediately to the left has Item Type Magic, inflict +3 Poison to the enemy tower."
