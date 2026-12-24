@@ -263,6 +263,53 @@ class DesignBibleRulesTest {
   }
 
   @Test
+  fun `day start trigger grants permanent heal only when its position condition matches`() {
+    val vm = newViewModel()
+    vm.openShopFromLobby()
+    val mascot = GameItemEntity(
+      id = 9101,
+      name = "Mascot Anchor",
+      drawableKey = "mascot_anchor",
+      tags = "JP GEN0",
+      packId = "gen0",
+      itemType = "Mascot",
+      cost = 10,
+      ability = "",
+      rarityTierName = "COMMON",
+    )
+    val daily = GameItemEntity(
+      id = 9102,
+      name = "Daily Heal Relic",
+      drawableKey = "daily_heal",
+      tags = "JP GEN0",
+      packId = "gen0",
+      itemType = "Magic",
+      cost = 10,
+      ability = "Start of Day: Permanently gain +1 Heal if the item above has Item Type Mascot.",
+      rarityTierName = "COMMON",
+      abilityTrigger = "on_day_start",
+      abilityDataJson = """{"trigger":"on_day_start","effect":"standard","text":"Start of Day: Permanently gain +1 Heal if the item above has Item Type Mascot."}""",
+    )
+    val shop = vm.uiState.value.shopState.copy(
+      towerSlots = listOf(
+        com.example.data.db.OwnedItem(mascot, 10),
+        null, null,
+        com.example.data.db.OwnedItem(daily, 10),
+      ) + List(5) { null },
+    )
+    val field = vm.javaClass.getDeclaredField("_uiState")
+    field.isAccessible = true
+    @Suppress("UNCHECKED_CAST")
+    val stateFlow = field.get(vm) as kotlinx.coroutines.flow.MutableStateFlow<MainMenuUiState>
+    stateFlow.value = stateFlow.value.copy(shopState = shop)
+
+    vm.leaveShopNextDay()
+
+    assertEquals(1.0, vm.uiState.value.shopState.towerSlots[3]!!.permanentBonusStats["heal"] ?: 0.0, 0.001)
+    assertEquals(2, vm.uiState.value.shopState.day)
+  }
+
+  @Test
   fun `every non-consumable catalogue ability has a recognized resolver`() = runBlocking {
     val app = ApplicationProvider.getApplicationContext<Application>()
     val db = HoloTowerDatabase.getInstance(app)
