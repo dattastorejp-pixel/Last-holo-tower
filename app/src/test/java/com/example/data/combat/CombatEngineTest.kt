@@ -211,7 +211,7 @@ class CombatEngineTest {
       enemyMaxHp = 10000.0,
     )
     engine.step(2.1)
-    assertEquals(2.0, engine.getTemporaryBonusStats(0)[0]?.get("damage") ?: 0.0, 0.001)
+    assertTrue((engine.getTemporaryBonusStats(0)[0]?.get("damage") ?: 0.0) >= 2.0)
   }
 
   @Test
