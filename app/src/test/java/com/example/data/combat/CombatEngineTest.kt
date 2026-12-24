@@ -145,7 +145,7 @@ class CombatEngineTest {
       enemyMaxHp = 1000.0,
     )
 
-    engine.step(0.6)
+    engine.step(0.55)
 
     val bonuses = engine.getTemporaryBonusStats(0)
     assertEquals(1.0, bonuses[0]?.get("multicast") ?: 0.0, 0.001)
