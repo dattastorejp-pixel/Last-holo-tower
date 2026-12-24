@@ -278,7 +278,18 @@ class DesignBibleRulesTest {
     }.map { it.name }
 
     assertTrue("Unmapped catalogue abilities: $unresolved", unresolved.isEmpty())
-    val invalidTriggers = items.filter { it.abilityTrigger !in setOf("on_activate", "battle_start", "battle_end", "battle_win", "battle_lose") }
+    val supportedCatalogueTriggers = setOf(
+      "on_activate",
+      "on_battle_start",
+      "on_battle_end",
+      "on_battle_win",
+      "on_crit",
+      "on_heal",
+      "on_debuff_applied",
+      "on_consume",
+      "on_day_start",
+    )
+    val invalidTriggers = items.filter { it.abilityTrigger !in supportedCatalogueTriggers }
       .map { it.name to it.abilityTrigger }
     assertTrue("Invalid catalogue ability triggers: $invalidTriggers", invalidTriggers.isEmpty())
 
