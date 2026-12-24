@@ -154,6 +154,68 @@ class CombatEngineTest {
   }
 
   @Test
+  fun `on crit stat buff is dispatched and persists`() {
+    val engine = CombatEngine()
+    val critter = item("crit_event", damage = 5000.0, cooldown = 0.5, crit = 100.0).copy(
+      ability = CombatAbility(
+        effectType = "stat_buff",
+        trigger = "on_crit",
+        duration = "permanent",
+        extra = mapOf("stat" to "damage", "amount" to 3.0),
+      ),
+    )
+    val result = engine.startBattle(
+      playerItems = listOf(critter),
+      enemyItems = listOf(item("target", damage = 0.0, cooldown = 999.0)),
+      playerMaxHp = 100.0,
+    )
+    assertEquals(3.0, result.permanentBonuses["crit_event"]?.get("damage") ?: 0.0, 0.001)
+  }
+
+  @Test
+  fun `on debuff applied stat buff is dispatched for matching ailment`() {
+    val engine = CombatEngine()
+    val poisoner = item("poison_event", damage = 5000.0, cooldown = 0.5).copy(
+      baseStats = item("poison_event_stats").baseStats.copy(poison = 2),
+      ability = CombatAbility(
+        effectType = "stat_buff",
+        trigger = "on_debuff_applied",
+        duration = "permanent",
+        extra = mapOf("ailment" to "poison", "stat" to "damage", "amount" to 1.0),
+      ),
+    )
+    val result = engine.startBattle(
+      playerItems = listOf(poisoner),
+      enemyItems = listOf(item("target", damage = 0.0, cooldown = 999.0)),
+      playerMaxHp = 100.0,
+      enemyMaxHp = 10000.0,
+    )
+    assertTrue((result.permanentBonuses["poison_event"]?.get("damage") ?: 0.0) > 0.0)
+  }
+
+  @Test
+  fun `on heal stat buff is dispatched only after actual healing`() {
+    val engine = CombatEngine()
+    val healer = item("heal_event", damage = 0.0, cooldown = 1.0).copy(
+      baseStats = item("heal_event_stats").baseStats.copy(heal = 10.0),
+      ability = CombatAbility(
+        effectType = "stat_buff",
+        trigger = "on_heal",
+        duration = "current_battle",
+        extra = mapOf("stat" to "damage", "amount" to 2.0),
+      ),
+    )
+    engine.beginBattle(
+      playerItems = listOf(healer),
+      enemyItems = listOf(item("enemy", damage = 50.0, cooldown = 1.0)),
+      playerMaxHp = 100.0,
+      enemyMaxHp = 10000.0,
+    )
+    engine.step(2.1)
+    assertEquals(2.0, engine.getTemporaryBonusStats(0)[0]?.get("damage") ?: 0.0, 0.001)
+  }
+
+  @Test
   fun `on_trigger_gain_block adds block to tower`() {
     val engine = CombatEngine()
     val blockItem = item("blocker", damage = 0.0, cooldown = 0.5, block = 5.0, abilityEffect = "on_trigger_gain_block", abilityExtra = mapOf("block_bonus" to 5.0))
