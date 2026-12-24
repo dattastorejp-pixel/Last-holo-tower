@@ -168,7 +168,7 @@ private fun ItemDetailModal(
 
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
           Text(
-            text = "${tier.label}  •  ${item.drawableKey}.png",
+            text = "${item.starTier}-star tier  •  ${tier.label}  •  ${item.drawableKey}.png",
             style = MaterialTheme.typography.labelSmall.copy(color = tier.color),
           )
           if (stats.isNotEmpty()) {

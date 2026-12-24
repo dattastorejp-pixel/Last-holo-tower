@@ -1,7 +1,16 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -70,6 +79,7 @@ fun TraitSelectionScreen(
   val selectedTraits = uiState.selectedPerkPlaceholders
   val canSpin = selectedTraits.size == 15
   val displayTraits = TraitCatalog.ALL_TRAITS.take(20)
+  var showSlotMachine by remember { mutableStateOf(false) }
 
   Box(
     modifier = Modifier
@@ -149,6 +159,25 @@ fun TraitSelectionScreen(
               fontWeight = FontWeight.ExtraBold,
             ),
           )
+
+          Spacer(modifier = Modifier.weight(1f))
+
+          Box(
+            modifier = Modifier
+              .clip(RoundedCornerShape(10.dp))
+              .background(Color(0xFF1E4D8B))
+              .border(1.dp, Color(0xFF60A5FA), RoundedCornerShape(10.dp))
+              .clickable { viewModel.randomizeTraitCandidates() }
+              .padding(horizontal = 12.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+          ) {
+            Text(
+              text = "Random",
+              color = Color.White,
+              fontSize = 12.sp,
+              fontWeight = FontWeight.Bold,
+            )
+          }
         }
 
         // Instruction
@@ -253,7 +282,7 @@ fun TraitSelectionScreen(
             .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(12.dp))
             .clickable(enabled = canSpin, onClick = {
-              viewModel.spinTraitSlots()
+              showSlotMachine = true
             })
             .testTag("trait_spin_button")
             .background(
@@ -305,12 +334,175 @@ fun TraitSelectionScreen(
       }
     }
 
+    if (showSlotMachine) {
+      val candidates = selectedTraits.mapNotNull { displayTraits.getOrNull(it) }
+      if (candidates.isNotEmpty()) {
+        Box(modifier = Modifier.fillMaxSize().zIndex(100f)) {
+          TraitSlotMachineModal(
+            candidates = candidates,
+            onContinue = {
+              showSlotMachine = false
+              viewModel.spinTraitSlots()
+            },
+          )
+        }
+      }
+    }
+
     if (uiState.activePlaceholder != null || uiState.showQuitConfirm) {
       Box(modifier = Modifier.fillMaxSize().zIndex(100f)) {
         com.example.ui.screens.HoloOverlayHost(
           uiState = uiState,
           viewModel = viewModel,
           onQuitConfirmed = {},
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun TraitSlotMachineModal(
+  candidates: List<com.example.data.TraitDefinition>,
+  onContinue: () -> Unit,
+) {
+  val winners = remember(candidates) {
+    List(3) { candidates[kotlin.random.Random.nextInt(candidates.size)] }
+  }
+  var reel0Idx by remember { mutableIntStateOf(0) }
+  var reel1Idx by remember { mutableIntStateOf(1 % candidates.size) }
+  var reel2Idx by remember { mutableIntStateOf(2 % candidates.size) }
+  var stopped0 by remember { mutableStateOf(false) }
+  var stopped1 by remember { mutableStateOf(false) }
+  var stopped2 by remember { mutableStateOf(false) }
+
+  LaunchedEffect(candidates) {
+    for (step in 0 until 32) {
+      if (!stopped0) {
+        if (step >= 16) {
+          stopped0 = true
+        } else {
+          reel0Idx = (reel0Idx + 1) % candidates.size
+        }
+      }
+      if (!stopped1) {
+        if (step >= 23) {
+          stopped1 = true
+        } else {
+          reel1Idx = (reel1Idx + 1) % candidates.size
+        }
+      }
+      if (!stopped2) {
+        if (step >= 30) {
+          stopped2 = true
+        } else {
+          reel2Idx = (reel2Idx + 1) % candidates.size
+        }
+      }
+      kotlinx.coroutines.delay(if (step < 14) 60L else if (step < 24) 95L else 130L)
+    }
+  }
+
+  val allStopped = stopped0 && stopped1 && stopped2
+
+  Box(
+    modifier = Modifier
+      .fillMaxSize()
+      .background(Color(0xC8050B18)),
+    contentAlignment = Alignment.Center,
+  ) {
+    Column(
+      modifier = Modifier
+        .widthIn(max = 580.dp)
+        .fillMaxWidth(0.92f)
+        .clip(RoundedCornerShape(20.dp))
+        .background(
+          Brush.verticalGradient(listOf(Color(0xFF0E2242), Color(0xFF08142B))),
+        )
+        .border(2.dp, Color(0xFFFBBF24).copy(alpha = 0.8f), RoundedCornerShape(20.dp))
+        .padding(20.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      Text(
+        text = if (allStopped) "TRAIT SLOTS LOCKED!" else "SPINNING TRAIT SLOTS...",
+        color = Color(0xFFFDE047),
+        fontSize = 20.sp,
+        fontWeight = FontWeight.ExtraBold,
+      )
+      Spacer(modifier = Modifier.height(16.dp))
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        val slots = listOf(
+          Triple(stopped0, if (stopped0) winners[0] else candidates[reel0Idx], "SLOT 1"),
+          Triple(stopped1, if (stopped1) winners[1] else candidates[reel1Idx], "SLOT 2"),
+          Triple(stopped2, if (stopped2) winners[2] else candidates[reel2Idx], "SLOT 3"),
+        )
+        slots.forEach { (isStopped, trait, label) ->
+          Box(
+            modifier = Modifier
+              .weight(1f)
+              .height(110.dp)
+              .clip(RoundedCornerShape(14.dp))
+              .background(Color(0xFF071124))
+              .border(
+                width = 2.dp,
+                color = if (isStopped) Color(0xFF36D399) else Color(0xFFFACC15),
+                shape = RoundedCornerShape(14.dp),
+              )
+              .padding(8.dp),
+            contentAlignment = Alignment.Center,
+          ) {
+            androidx.compose.animation.AnimatedContent(
+              targetState = trait,
+              transitionSpec = {
+                (androidx.compose.animation.slideInVertically { -it } + androidx.compose.animation.fadeIn()) togetherWith
+                  (androidx.compose.animation.slideOutVertically { it } + androidx.compose.animation.fadeOut())
+              },
+              label = label,
+            ) { item ->
+              Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                Text(
+                  text = item.category.name,
+                  color = Color(0xFF93C5FD),
+                  fontSize = 9.sp,
+                  fontWeight = FontWeight.Bold,
+                )
+                Text(
+                  text = item.name,
+                  color = Color.White,
+                  fontSize = 13.sp,
+                  fontWeight = FontWeight.ExtraBold,
+                  textAlign = TextAlign.Center,
+                  maxLines = 2,
+                )
+              }
+            }
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(18.dp))
+
+      androidx.compose.material3.Button(
+        onClick = onContinue,
+        enabled = allStopped,
+        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+          containerColor = Color(0xFFFBBF24),
+          disabledContainerColor = Color(0xFF1E293B),
+        ),
+        shape = RoundedCornerShape(50),
+      ) {
+        Text(
+          text = if (allStopped) "ENTER TOWER" else "Spinning...",
+          color = if (allStopped) Color(0xFF08142B) else Color(0xFF94A3B8),
+          fontWeight = FontWeight.ExtraBold,
+          modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
         )
       }
     }

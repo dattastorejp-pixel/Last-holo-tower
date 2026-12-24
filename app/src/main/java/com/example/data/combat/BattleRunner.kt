@@ -3,6 +3,7 @@ package com.example.data.combat
 import com.example.data.TraitModifiers
 import com.example.data.db.GameItemEntity
 import com.example.data.db.OwnedItem
+import com.example.data.UnitTagCatalog
 import com.example.ui.BattleOutcome
 import com.example.ui.ShopUiState
 import kotlin.math.ceil
@@ -127,24 +128,19 @@ object BattleRunner {
             shield = (entity.shield ?: 0).toDouble(),
             heal = (entity.heal ?: 0).toDouble(),
             lifesteal = (entity.lifesteal ?: 0).toDouble(),
+            critResistance = (entity.critResistance ?: 0).toDouble(),
         )
 
-        val ability = CombatAbility(
-            effectType = guessAbility(entity.ability),
-            trigger = "on_activate",
-            extra = mapOf(),
-        )
+        val ability = CombatAbilityData.fromEntity(entity)
+            ?: CombatAbilityData.fromLegacyDescription(entity.ability, entity.abilityTrigger)
         val charges = entity.charge ?: -1
 
-        val allTypes = mutableListOf<String>()
-        allTypes.add(entity.itemType)
-        allTypes.addAll(owned.addedItemTypes)
 
         return CombatItem(
             itemId = owned.entity.drawableKey,
             name = entity.name,
-            unitTag = entity.tags,
-            itemTypes = allTypes.distinct(),
+            unitTag = UnitTagCatalog.unitTagsForPack(entity.packId, entity.secondaryPackId, entity.tags).singleOrNull()?.code ?: entity.tags,
+            itemTypes = listOf(entity.itemType),
             rarity = entity.rarityTierName,
             cost = entity.cost,
             baseStats = baseStats,
@@ -158,36 +154,10 @@ object BattleRunner {
             triggerCount = 0,
             shockDelayTotal = 0.0,
             permanentBonusStats = owned.permanentBonusStats.toMutableMap(),
-            temporaryBonusStats = mutableMapOf(),
+            temporaryBonusStats = owned.temporaryBonusStats.toMutableMap(),
+            addedItemTypes = owned.addedItemTypes.toMutableList(),
         )
     }
 
-    private fun guessAbility(text: String): String {
-        val t = text.lowercase()
-        return when {
-            t.contains("shield") && t.contains("mascot") -> "adjacent_type_count_shield"
-            t.contains("shock") -> "self_and_enemy_shock_ramp"
-            t.contains("crit") && t.contains("damage") -> "self_damage_on_crit"
-            t.contains("burn") && (t.contains("non-crit") || t.contains("noncrit")) -> "chance_self_burn_on_non_crit"
-            t.contains("above") && t.contains("crit") -> "buff_item_above_crit_chance"
-            t.contains("poison") && t.contains("self") -> "enemy_poison_ramp_and_chance_self_poison"
-            t.contains("mascot") && t.contains("heal") -> "left_mascot_self_heal_ramp"
-            t.contains("bleed") && t.contains("crit") -> "bleed_on_crit"
-            t.contains("lifesteal") -> "self_lifesteal_ramp"
-            t.contains("poison") -> "flat_self_poison"
-            t.contains("block") -> "on_trigger_gain_block"
-            t.contains("magic") && t.contains("poison") -> "left_magic_enemy_poison"
-            t.contains("heal") && t.contains("poison") -> "heal_per_enemy_poison"
-            t.contains("charge") && t.contains("right") -> "restore_right_charge"
-            t.contains("gold") -> "gain_gold"
-            t.contains("weapon") && t.contains("shield") -> "shield_if_side_weapon"
-            t.contains("burn") && t.contains("tag") -> "burn_per_adjacent_tag"
-            t.contains("cooldown") -> "reduce_own_remaining_cooldown"
-            t.contains("left") && t.contains("damage") -> "buff_left_item_damage"
-            t.contains("bottom") && t.contains("mascot") -> "bottom_mascot_multicast"
-            t.contains("magic") && t.contains("side") -> "heal_if_side_magic"
-            t.contains("consumable") -> "consumable_add_stats"
-            else -> "on_trigger_gain_block"
-        }
-    }
+
 }

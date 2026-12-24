@@ -236,6 +236,7 @@ fun SharedTowerColumn(
   perkTestTag: String = "tower_perk_badge",
   slotTestTagPrefix: String = "tower_slot",
   triggerPulseId: Int = 0,
+  runtimeTemporaryBonusStats: Map<Int, Map<String, Double>> = emptyMap(),
 ) {
   val palette = when {
     isBossTheme -> BossTowerPalette
@@ -365,6 +366,7 @@ fun SharedTowerColumn(
                       selected = isSelected,
                       triggerPulseKey = if (isSelected) triggerPulseId else 0,
                       isEnemy = isEnemy,
+                      temporaryBonusStats = runtimeTemporaryBonusStats[slotIdx] ?: item?.temporaryBonusStats.orEmpty(),
                       compact = compact,
                       testTag = "${slotTestTagPrefix}_${row}_$col",
                       onClick = { onTapTowerSlot(slotIdx) },
@@ -842,6 +844,7 @@ private fun ExpoTowerSlotCard(
   modifier: Modifier = Modifier,
   triggerPulseKey: Int = 0,
   isEnemy: Boolean = false,
+  temporaryBonusStats: Map<String, Double> = emptyMap(),
 ) {
   val pulseScale = remember { Animatable(1f) }
   val pulseGlow = remember { Animatable(0f) }
@@ -916,7 +919,7 @@ private fun ExpoTowerSlotCard(
   val entity = item.entity
 
   val style = when (entity.rarityTier) {
-    ItemRarityTier.THREE_CRIMSON -> TowerCardStyle(
+    ItemRarityTier.THREE_CRIMSON, ItemRarityTier.LEGENDARY -> TowerCardStyle(
       outerBorder = Color(0xFFB83B58),
       glowCenter = Color(0xFFFFEEF2),
       glowEdge = Color(0xFFF0718D),
@@ -924,7 +927,7 @@ private fun ExpoTowerSlotCard(
       footerLine = Color(0xFFEA9FB0),
       flagColor = Color(0xFFD13457),
     )
-    ItemRarityTier.TWO_PURPLE -> TowerCardStyle(
+    ItemRarityTier.TWO_PURPLE, ItemRarityTier.EPIC -> TowerCardStyle(
       outerBorder = Color(0xFF773DB6),
       glowCenter = Color(0xFFF5EEFF),
       glowEdge = Color(0xFFB47CEE),
@@ -932,7 +935,7 @@ private fun ExpoTowerSlotCard(
       footerLine = Color(0xFFCEAAEE),
       flagColor = Color(0xFF662CB0),
     )
-    ItemRarityTier.ONE_GOLD -> TowerCardStyle(
+    ItemRarityTier.ONE_GOLD, ItemRarityTier.UNCOMMON -> TowerCardStyle(
       outerBorder = Color(0xFFB8801B),
       glowCenter = Color(0xFFFFFBE2),
       glowEdge = Color(0xFFF4C550),
@@ -940,7 +943,15 @@ private fun ExpoTowerSlotCard(
       footerLine = Color(0xFFEAC977),
       flagColor = Color(0xFFD5931D),
     )
-    ItemRarityTier.ONE_SILVER -> TowerCardStyle(
+    ItemRarityTier.RARE -> TowerCardStyle(
+      outerBorder = Color(0xFF2878B8),
+      glowCenter = Color(0xFFEAF5FF),
+      glowEdge = Color(0xFF78B8E8),
+      footerBg = Color(0xFFF7FBFF),
+      footerLine = Color(0xFFB7D9F2),
+      flagColor = Color(0xFF2563EB),
+    )
+    ItemRarityTier.ONE_SILVER, ItemRarityTier.COMMON -> TowerCardStyle(
       outerBorder = Color(0xFF6B89A8),
       glowCenter = Color(0xFFFFFFFF),
       glowEdge = Color(0xFFBED3E8),
@@ -964,8 +975,31 @@ private fun ExpoTowerSlotCard(
     bonusDmg > 0 -> "+$bonusDmg DMG" to Color(0xFF9F1239)
     bonusHeal > 0 -> "+$bonusHeal HEAL" to Color(0xFF15803D)
     bonusShield > 0 -> "+$bonusShield SHD" to Color(0xFF0369A1)
+    (entity.multicast ?: 0) > 0 -> "+${entity.multicast} MULTI" to Color(0xFF7C3AED)
     else -> null
   }
+  val temporaryStatLabel = temporaryBonusStats.entries
+    .filter { it.value != 0.0 }
+    .sortedBy { it.key }
+    .joinToString(" · ") { (stat, value) ->
+      val shortName = when (stat) {
+        "damage" -> "DMG"
+        "poison" -> "POI"
+        "burn" -> "BURN"
+        "bleed" -> "BLEED"
+        "shock" -> "SHOCK"
+        "shield" -> "SHD"
+        "heal" -> "HEAL"
+        "lifesteal" -> "LIFE"
+        "crit" -> "CRIT"
+        "multicast" -> "MULTI"
+        "charge" -> "CHG"
+        "cooldown" -> "CD"
+        else -> stat.uppercase()
+      }
+      val amountText = if (value % 1.0 == 0.0) value.toInt().toString() else value.toString()
+      "${if (value > 0) "+" else ""}$amountText $shortName"
+    }
 
   val activeGlowTint = if (isEnemy) Color(0xFFFBBF24) else HoloCyanBright
   val activeFrameColor = when {
@@ -1089,6 +1123,18 @@ private fun ExpoTowerSlotCard(
             textAlign = TextAlign.Center,
             maxLines = 1,
             lineHeight = if (compact) 6.5.sp else 7.sp,
+          )
+        }
+        if (temporaryStatLabel.isNotBlank()) {
+          Text(
+            text = "TEMP $temporaryStatLabel",
+            color = Color(0xFF087E8B),
+            fontSize = if (compact) 5.0.sp else 5.6.sp,
+            fontWeight = FontWeight.ExtraBold,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            lineHeight = if (compact) 5.6.sp else 6.2.sp,
           )
         }
       }

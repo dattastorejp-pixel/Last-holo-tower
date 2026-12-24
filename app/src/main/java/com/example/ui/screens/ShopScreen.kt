@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -27,11 +28,13 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AcUnit
+import androidx.compose.material.icons.filled.Backpack
 import androidx.compose.material.icons.filled.DoubleArrow
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Favorite
@@ -41,6 +44,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -109,6 +118,11 @@ fun ShopScreen(
 ) {
   BackHandler {
     viewModel.exitShopToLobby()
+  }
+
+  var isBackpackOpen by rememberSaveable { mutableStateOf(false) }
+  BackHandler(enabled = isBackpackOpen) {
+    isBackpackOpen = false
   }
 
   val shop = uiState.shopState
@@ -211,6 +225,9 @@ fun ShopScreen(
     BoxWithConstraints(
       modifier = Modifier
         .fillMaxSize()
+        // Keep the entire foreground layer above the independently positioned shop offer cards.
+        // A child zIndex on the backpack alone cannot escape this parent's sibling draw order.
+        .zIndex(90f)
         .windowInsetsPadding(
           WindowInsets.safeDrawing
             .union(WindowInsets.displayCutout)
@@ -282,13 +299,7 @@ fun ShopScreen(
         day = shop.day,
         compact = compact,
         onTapTowerSlot = { idx -> viewModel.tapTowerSlot(idx) },
-        onTapPerkBadge = {
-          viewModel.openPlaceholder(
-            title = "Tower Perk",
-            category = "Placeholder",
-            description = "Selected Perk slot effect is a placeholder in this build.",
-          )
-        },
+        onTapPerkBadge = { viewModel.openPerkModal() },
         modifier = Modifier
           .align(Alignment.TopStart)
           .padding(top = towerTopOffset)
@@ -310,7 +321,8 @@ fun ShopScreen(
         modifier = Modifier
           .align(Alignment.TopEnd)
           .width(rightControlsWidth)
-          .padding(bottom = if (compact) 52.dp else 62.dp),
+          .padding(bottom = if (compact) 52.dp else 62.dp)
+          .verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp),
       ) {
@@ -440,18 +452,50 @@ fun ShopScreen(
         }
       }
 
-      // BOTTOM DOCK TRAY grounded cleanly along the painted wooden stage floor
+      // Compact dock keeps progression and selling controls visible; inventory lives in the backpack overlay.
       ShopBottomDockTray(
         shop = shop,
         compact = compact,
-        onTapBenchSlot = { idx -> viewModel.tapBenchSlot(idx) },
-        onApplyConsumable = { idx -> viewModel.applyConsumable(idx, shop.selectedTowerIndex ?: 0, true) },
+        onOpenBackpack = { isBackpackOpen = true },
         onSellSelected = { viewModel.sellSelectedItem() },
         modifier = Modifier
           .align(Alignment.BottomStart)
           .fillMaxWidth()
           .padding(start = rightAreaStart, bottom = 2.dp),
       )
+
+      // The floating backpack occupies only the right-hand shop area. The left Siege remains interactive.
+      if (isBackpackOpen) {
+        ShopBackpackOverlay(
+          shop = shop,
+          compact = compact,
+          onTapBenchSlot = { idx -> viewModel.tapBenchSlot(idx) },
+          onApplyConsumable = { idx -> viewModel.applyConsumable(idx, shop.selectedTowerIndex ?: 0, true) },
+          onClose = { isBackpackOpen = false },
+          modifier = Modifier
+            .align(Alignment.CenterStart)
+            .padding(
+              start = rightAreaStart + 4.dp,
+              end = rightControlsWidth + 4.dp,
+              top = headerHeight + 8.dp,
+              bottom = 56.dp,
+            )
+            .widthIn(max = 420.dp)
+            .fillMaxWidth()
+            .heightIn(max = 440.dp)
+            .zIndex(90f),
+        )
+      }
+    }
+
+    if (shop.showPerkModal) {
+      Box(modifier = Modifier.fillMaxSize().zIndex(100f)) {
+        com.example.ui.components.TowerPerkModal(
+          activePerk = shop.activePerk,
+          onPerkRolled = { perk -> viewModel.claimRandomPerk(perk) },
+          onDismiss = { viewModel.closePerkModal() },
+        )
+      }
     }
 
     // Modal overlay mounted at root BoxWithConstraints with highest zIndex so it always draws over shelf cards
@@ -552,7 +596,6 @@ private fun PaintedShelfOffersRow(
         if (item != null) {
           Row(
             modifier = Modifier
-              .minimumInteractiveComponentSize()
               .height(coinPillHeight)
               .shadow(3.dp, RoundedCornerShape(50))
               .clip(RoundedCornerShape(50))
@@ -651,6 +694,11 @@ private fun ShopTopHudCluster(
       }
     }
 
+    val legendPct = shop.luckPercent.coerceIn(0, 100)
+    val remainingPct = 100 - legendPct
+    val epicPct = (remainingPct * 10 / 99).coerceAtMost(remainingPct)
+    val rarePct = (remainingPct * 35 / 99).coerceAtMost(remainingPct - epicPct)
+    val commonPct = (remainingPct - epicPct - rarePct).coerceAtLeast(0)
     Row(
       modifier = Modifier
         .shadow(2.dp, RoundedCornerShape(50))
@@ -661,13 +709,13 @@ private fun ShopTopHudCluster(
       horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Text("54% Common", color = Color(0xFF475569), fontSize = if (compact) 8.sp else 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+      Text("${commonPct}% Common", color = Color(0xFF475569), fontSize = if (compact) 8.sp else 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
       Text("•", color = Color(0xFF94A3B8), fontSize = 8.sp)
-      Text("35% Rare", color = Color(0xFF0284C7), fontSize = if (compact) 8.sp else 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+      Text("${rarePct}% Rare", color = Color(0xFF0284C7), fontSize = if (compact) 8.sp else 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
       Text("•", color = Color(0xFF94A3B8), fontSize = 8.sp)
-      Text("10% Epic", color = Color(0xFF9333EA), fontSize = if (compact) 8.sp else 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+      Text("${epicPct}% Epic", color = Color(0xFF9333EA), fontSize = if (compact) 8.sp else 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
       Text("•", color = Color(0xFF94A3B8), fontSize = 8.sp)
-      Text("${shop.luckPercent}% Legend", color = Color(0xFFC26A0A), fontSize = if (compact) 8.sp else 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+      Text("${legendPct}% Legend", color = Color(0xFFC26A0A), fontSize = if (compact) 8.sp else 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
   }
 }
@@ -699,8 +747,7 @@ private fun LeaveShopHangingSign(
 private fun ShopBottomDockTray(
   shop: ShopUiState,
   compact: Boolean,
-  onTapBenchSlot: (Int) -> Unit,
-  onApplyConsumable: (Int) -> Unit,
+  onOpenBackpack: () -> Unit,
   onSellSelected: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -802,92 +849,46 @@ private fun ShopBottomDockTray(
         }
       }
 
-      // 6 Pale Ice-Blue Bench Slots (+ optional consumables strip)
-      Column(
-        modifier = Modifier.weight(1f),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+      // Backpack launcher replaces the permanent bench / consumables strip.
+      Box(
+        modifier = Modifier
+          .weight(1f)
+          .minimumInteractiveComponentSize()
+          .height(if (compact) 38.dp else 44.dp)
+          .shadow(3.dp, RoundedCornerShape(11.dp))
+          .clip(RoundedCornerShape(11.dp))
+          .background(Brush.verticalGradient(listOf(Color(0xFFFFFCF1), Color(0xFFE2EFFB))))
+          .border(1.5.dp, ExpoSkyRim, RoundedCornerShape(11.dp))
+          .clickable(onClick = onOpenBackpack)
+          .testTag("backpack_open_button"),
+        contentAlignment = Alignment.Center,
       ) {
         Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 4.dp),
           verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.padding(horizontal = 8.dp),
         ) {
-          shop.benchSlots.forEachIndexed { idx, item ->
-            val isSelected = shop.selectedBenchIndex == idx
-            Box(
-              modifier = Modifier
-                .weight(1f)
-                .minimumInteractiveComponentSize()
-                .height(if (compact) 34.dp else 39.dp)
-                .clip(RoundedCornerShape(7.dp))
-                .background(if (isSelected) Color(0xFFDFF4FF) else Color(0xFFF2F7FD))
-                .border(
-                  width = if (isSelected) 2.dp else 1.2.dp,
-                  color = if (isSelected) HoloCyanBright else Color(0xFFAECAE4),
-                  shape = RoundedCornerShape(7.dp),
-                )
-                .clickable { onTapBenchSlot(idx) }
-                .testTag("bench_slot_$idx"),
-              contentAlignment = Alignment.Center,
-            ) {
-              if (item != null) {
-                val entity = item.entity
-                Image(
-                  painter = painterResource(id = ItemDrawableRegistry.resIdFor(entity.drawableKey)),
-                  contentDescription = entity.name,
-                  contentScale = ContentScale.Fit,
-                  modifier = Modifier
-                    .fillMaxSize()
-                    .padding(2.dp),
-                )
-              } else {
-                EmptySlotStarOutline(modifier = Modifier.size(if (compact) 15.dp else 17.dp))
-              }
-            }
-          }
-        }
-
-        if (shop.consumableInventory.isNotEmpty()) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            shop.consumableInventory.forEachIndexed { idx, owned ->
-              val entity = owned.entity
-              Row(
-                modifier = Modifier
-                  .minimumInteractiveComponentSize()
-                  .shadow(2.dp, RoundedCornerShape(8.dp))
-                  .clip(RoundedCornerShape(8.dp))
-                  .background(
-                    Brush.verticalGradient(listOf(Color(0xFFFFFBEB), Color(0xFFF6D98B))),
-                  )
-                  .border(1.2.dp, ExpoGoldMid, RoundedCornerShape(8.dp))
-                  .clickable { onApplyConsumable(idx) }
-                  .padding(horizontal = 6.dp, vertical = 2.dp)
-                  .testTag("consumable_$idx"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-              ) {
-                Image(
-                  painter = painterResource(id = ItemDrawableRegistry.resIdFor(entity.drawableKey)),
-                  contentDescription = entity.name,
-                  contentScale = ContentScale.Fit,
-                  modifier = Modifier.size(if (compact) 14.dp else 16.dp),
-                )
-                Text(
-                  text = entity.name,
-                  style = MaterialTheme.typography.labelSmall.copy(
-                    color = Color(0xFF4B2804),
-                    fontSize = if (compact) 7.sp else 8.sp,
-                    fontWeight = FontWeight.Bold,
-                  ),
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
-              }
-            }
+          Icon(
+            imageVector = Icons.Filled.Backpack,
+            contentDescription = null,
+            tint = Color(0xFF24527A),
+            modifier = Modifier.size(if (compact) 22.dp else 26.dp),
+          )
+          Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+              text = "BACKPACK",
+              color = Color(0xFF1E3A5F),
+              fontSize = if (compact) 9.sp else 10.sp,
+              fontWeight = FontWeight.ExtraBold,
+              maxLines = 1,
+            )
+            Text(
+              text = "${shop.benchSlots.count { it != null } + shop.consumableInventory.size} items stored",
+              color = Color(0xFF526B82),
+              fontSize = if (compact) 7.sp else 8.sp,
+              fontWeight = FontWeight.Bold,
+              maxLines = 1,
+            )
           }
         }
       }
@@ -983,6 +984,203 @@ private fun ShopBottomDockTray(
 }
 
 @Composable
+private fun ShopBackpackOverlay(
+  shop: ShopUiState,
+  compact: Boolean,
+  onTapBenchSlot: (Int) -> Unit,
+  onApplyConsumable: (Int) -> Unit,
+  onClose: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Column(
+    modifier = modifier
+      .shadow(14.dp, RoundedCornerShape(16.dp))
+      .clip(RoundedCornerShape(16.dp))
+      .background(Brush.verticalGradient(listOf(Color(0xF7FFFFFF), Color(0xF0DCEBFA))))
+      .border(2.dp, ExpoSkyRim, RoundedCornerShape(16.dp))
+      .padding(if (compact) 9.dp else 12.dp)
+      .verticalScroll(rememberScrollState()),
+    verticalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 9.dp),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Text(
+          text = "BACKPACK",
+          color = Color(0xFF1E3A5F),
+          fontSize = if (compact) 13.sp else 15.sp,
+          fontWeight = FontWeight.ExtraBold,
+          letterSpacing = 0.8.sp,
+        )
+        Text(
+          text = "Select a stored item, then tap a Siege slot to move it.",
+          color = Color(0xFF526B82),
+          fontSize = if (compact) 7.sp else 8.sp,
+          fontWeight = FontWeight.SemiBold,
+          maxLines = 2,
+        )
+      }
+      Box(
+        modifier = Modifier
+          .size(if (compact) 30.dp else 34.dp)
+          .clip(RoundedCornerShape(9.dp))
+          .background(Color(0xFFE3EEF8))
+          .border(1.dp, ExpoSkyRim, RoundedCornerShape(9.dp))
+          .clickable(onClick = onClose)
+          .testTag("backpack_close_button"),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text("×", color = Color(0xFF1E3A5F), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+      }
+    }
+
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Text(
+        text = "STORAGE • ${shop.benchSlots.count { it != null }}/${shop.benchSlots.size}",
+        color = Color(0xFF315B80),
+        fontSize = if (compact) 8.sp else 9.sp,
+        fontWeight = FontWeight.ExtraBold,
+      )
+      if (shop.selectedTowerIndex != null) {
+        Text(
+          text = "Choose a slot to store / swap",
+          color = Color(0xFF087E8B),
+          fontSize = if (compact) 7.sp else 8.sp,
+          fontWeight = FontWeight.Bold,
+        )
+      }
+    }
+
+    shop.benchSlots.chunked(3).forEachIndexed { rowIndex, rowSlots ->
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        rowSlots.forEachIndexed { columnIndex, owned ->
+          val slotIndex = rowIndex * 3 + columnIndex
+          val selected = shop.selectedBenchIndex == slotIndex
+          Box(
+            modifier = Modifier
+              .weight(1f)
+              .height(if (compact) 66.dp else 78.dp)
+              .clip(RoundedCornerShape(9.dp))
+              .background(if (selected) Color(0xFFDFF4FF) else Color(0xFFEAF2FA))
+              .border(
+                width = if (selected) 2.dp else 1.dp,
+                color = if (selected) HoloCyanBright else Color(0xFF9DBBD5),
+                shape = RoundedCornerShape(9.dp),
+              )
+              .clickable { onTapBenchSlot(slotIndex) }
+              .testTag("backpack_slot_$slotIndex"),
+            contentAlignment = Alignment.Center,
+          ) {
+            if (owned != null) {
+              Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.padding(3.dp),
+              ) {
+                Image(
+                  painter = painterResource(id = ItemDrawableRegistry.resIdFor(owned.entity.drawableKey)),
+                  contentDescription = owned.entity.name,
+                  contentScale = ContentScale.Fit,
+                  modifier = Modifier.size(if (compact) 34.dp else 42.dp),
+                )
+                Text(
+                  text = owned.entity.name,
+                  color = Color(0xFF1E293B),
+                  fontSize = if (compact) 6.5.sp else 7.5.sp,
+                  fontWeight = FontWeight.Bold,
+                  textAlign = TextAlign.Center,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            } else {
+              Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("+", color = Color(0xFF7C9AB4), fontSize = 21.sp, fontWeight = FontWeight.Light)
+                Text("EMPTY", color = Color(0xFF7891A8), fontSize = 7.sp, fontWeight = FontWeight.Bold)
+              }
+            }
+          }
+        }
+      }
+    }
+
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        text = "CONSUMABLES",
+        color = Color(0xFF315B80),
+        fontSize = if (compact) 8.sp else 9.sp,
+        fontWeight = FontWeight.ExtraBold,
+      )
+      Spacer(modifier = Modifier.width(6.dp))
+      Text(
+        text = "${shop.consumableInventory.size}",
+        color = Color(0xFF526B82),
+        fontSize = if (compact) 7.sp else 8.sp,
+      )
+    }
+
+    if (shop.consumableInventory.isEmpty()) {
+      Text(
+        text = "No consumables stored.",
+        color = Color(0xFF7891A8),
+        fontSize = if (compact) 8.sp else 9.sp,
+      )
+    } else {
+      shop.consumableInventory.forEachIndexed { index, owned ->
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(Brush.verticalGradient(listOf(Color(0xFFFFFBEB), Color(0xFFF6D98B))))
+            .border(1.dp, ExpoGoldMid, RoundedCornerShape(8.dp))
+            .clickable { onApplyConsumable(index) }
+            .padding(horizontal = 7.dp, vertical = if (compact) 4.dp else 6.dp)
+            .testTag("backpack_consumable_$index"),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+          Image(
+            painter = painterResource(id = ItemDrawableRegistry.resIdFor(owned.entity.drawableKey)),
+            contentDescription = owned.entity.name,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.size(if (compact) 24.dp else 28.dp),
+          )
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = owned.entity.name,
+              color = Color(0xFF4B2804),
+              fontSize = if (compact) 7.5.sp else 8.5.sp,
+              fontWeight = FontWeight.ExtraBold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+              text = "Tap to apply to a Siege item",
+              color = Color(0xFF78350F),
+              fontSize = if (compact) 6.5.sp else 7.5.sp,
+              maxLines = 1,
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
 private fun HudStatItem(
   @androidx.annotation.DrawableRes iconRes: Int,
   label: String,
@@ -1031,16 +1229,19 @@ private fun ExpoShopOfferCard(
   modifier: Modifier = Modifier,
 ) {
   val (topBg, botBg, rimColor, ribbonColor, showStar) = when (item.rarityTier) {
-    ItemRarityTier.THREE_CRIMSON -> OfferStyle(
+    ItemRarityTier.THREE_CRIMSON, ItemRarityTier.LEGENDARY -> OfferStyle(
       Color(0xFFFFF0F4), Color(0xFFF9A8BC), Color(0xFFCF5673), Color(0xFFE11D48), true,
     )
-    ItemRarityTier.TWO_PURPLE -> OfferStyle(
+    ItemRarityTier.TWO_PURPLE, ItemRarityTier.EPIC -> OfferStyle(
       Color(0xFFF7F1FF), Color(0xFFD2AEF8), Color(0xFF9355D4), Color(0xFF7E22CE), true,
     )
-    ItemRarityTier.ONE_GOLD -> OfferStyle(
+    ItemRarityTier.ONE_GOLD, ItemRarityTier.UNCOMMON -> OfferStyle(
       Color(0xFFFFFBE6), Color(0xFFFCE08D), Color(0xFFD29A2A), Color(0xFFD97706), true,
     )
-    ItemRarityTier.ONE_SILVER -> OfferStyle(
+    ItemRarityTier.RARE -> OfferStyle(
+      Color(0xFFEAF5FF), Color(0xFF9CCCF1), Color(0xFF438EC8), Color(0xFF2563EB), true,
+    )
+    ItemRarityTier.ONE_SILVER, ItemRarityTier.COMMON -> OfferStyle(
       Color(0xFFFAFDFF), Color(0xFFD8E6F4), Color(0xFF7F9EB9), Color(0xFFEA580C), false,
     )
   }

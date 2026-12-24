@@ -72,12 +72,12 @@ class CombatEngineTest {
   }
 
   @Test
-  fun `battle does not exceed time cap`() {
+  fun `low damage battle resolves through overtime`() {
     val engine = CombatEngine()
     val player = listOf(item("p1", damage = 1.0, cooldown = 1.0))
     val enemy = listOf(item("e1", damage = 1.0, cooldown = 1.0))
     val result = engine.startBattle(player, enemy, playerMaxHp = 100.0)
-    assertTrue("Expected duration within 1000s simulation cap, got ${result.durationSeconds}", result.durationSeconds <= 1000.5)
+    assertTrue("Expected battle to continue into overtime", result.durationSeconds > 60.0)
   }
 
   @Test
@@ -122,6 +122,96 @@ class CombatEngineTest {
     val permBonus = result.permanentBonuses["consumable_1"]
     assertTrue("Expected permanent bonus for consumable_1", permBonus != null)
     assertEquals(10.0, permBonus!!["damage"] ?: 0.0, 0.001)
+  }
+
+  @Test
+  fun `two adjacent Baelz Chaos Dice each gain their own temporary multicast`() {
+    val ability = CombatAbilityData.fromLegacyDescription(
+      "On trigger: Gain +1 Multicast if adjacent item is Gear."
+    )
+    val firstDice = item("bae_1", damage = 0.0, cooldown = 0.5).copy(
+      itemTypes = listOf("Gear"),
+      ability = ability,
+    )
+    val secondDice = item("bae_2", damage = 0.0, cooldown = 0.5).copy(
+      itemTypes = listOf("Gear"),
+      ability = ability,
+    )
+    val engine = CombatEngine()
+    engine.beginBattle(
+      playerItems = listOf(firstDice, secondDice),
+      enemyItems = listOf(item("enemy", damage = 0.0, cooldown = 999.0)),
+      playerMaxHp = 1000.0,
+      enemyMaxHp = 1000.0,
+    )
+
+    // Combat activations have a 1.0s minimum cooldown, even when the item data is lower.
+    engine.step(1.05)
+
+    val bonuses = engine.getTemporaryBonusStats(0)
+    assertEquals(1.0, bonuses[0]?.get("multicast") ?: 0.0, 0.001)
+    assertEquals(1.0, bonuses[1]?.get("multicast") ?: 0.0, 0.001)
+  }
+
+  @Test
+  fun `on crit stat buff is dispatched and persists`() {
+    val engine = CombatEngine()
+    val critter = item("crit_event", damage = 5000.0, cooldown = 0.5, crit = 100.0).copy(
+      ability = CombatAbility(
+        effectType = "stat_buff",
+        trigger = "on_crit",
+        duration = "permanent",
+        extra = mapOf("stat" to "damage", "amount" to 3.0),
+      ),
+    )
+    val result = engine.startBattle(
+      playerItems = listOf(critter),
+      enemyItems = listOf(item("target", damage = 0.0, cooldown = 999.0)),
+      playerMaxHp = 100.0,
+    )
+    assertEquals(3.0, result.permanentBonuses["crit_event"]?.get("damage") ?: 0.0, 0.001)
+  }
+
+  @Test
+  fun `on debuff applied stat buff is dispatched for matching ailment`() {
+    val engine = CombatEngine()
+    val poisoner = item("poison_event", damage = 1000.0, cooldown = 0.5).copy(
+      baseStats = item("poison_event_stats").baseStats.copy(damage = 1000.0, poison = 2),
+      ability = CombatAbility(
+        effectType = "stat_buff",
+        trigger = "on_debuff_applied",
+        duration = "permanent",
+        extra = mapOf("ailment" to "poison", "stat" to "damage", "amount" to 1.0),
+      ),
+    )
+    val result = engine.startBattle(
+      playerItems = listOf(poisoner),
+      enemyItems = listOf(item("target", damage = 0.0, cooldown = 999.0)),
+      playerMaxHp = 10000.0,
+    )
+    assertTrue((result.permanentBonuses["poison_event"]?.get("damage") ?: 0.0) > 0.0)
+  }
+
+  @Test
+  fun `on heal stat buff is dispatched only after actual healing`() {
+    val engine = CombatEngine()
+    val healer = item("heal_event", damage = 0.0, cooldown = 1.0).copy(
+      baseStats = item("heal_event_stats").baseStats.copy(heal = 10.0),
+      ability = CombatAbility(
+        effectType = "stat_buff",
+        trigger = "on_heal",
+        duration = "current_battle",
+        extra = mapOf("stat" to "damage", "amount" to 2.0),
+      ),
+    )
+    engine.beginBattle(
+      playerItems = listOf(healer),
+      enemyItems = listOf(item("enemy", damage = 50.0, cooldown = 1.0)),
+      playerMaxHp = 100.0,
+      enemyMaxHp = 10000.0,
+    )
+    engine.step(2.1)
+    assertTrue((engine.getTemporaryBonusStats(0)[0]?.get("damage") ?: 0.0) >= 2.0)
   }
 
   @Test
@@ -392,8 +482,8 @@ class CombatEngineTest {
     engine.step(1.05)
 
     // Enemy took 115.0 (single +15% bonus -> 885.0, NOT 132.25).
-    // Player gained +1 default block from on_trigger_gain_block then took unbuffed 100.0 enemy hit -> 901.0 HP.
-    assertEquals(901.0, engine.getTowerSnapshot(0).hp, 0.01)
+    // Empty catalogue abilities are no-ops; player takes the full unbuffed 100.0 hit.
+    assertEquals(900.0, engine.getTowerSnapshot(0).hp, 0.01)
     assertEquals(885.0, engine.getTowerSnapshot(1).hp, 0.01)
   }
 
@@ -521,6 +611,7 @@ class CombatEngineTest {
     engine.step(10.0) // t = 71.0s -> 11th overtime tick (6%)
     assertEquals(6.0, engine.currentOvertimeRatePercent, 0.001)
 
+    while (!engine.isFinished) engine.step(1.0)
     val result = engine.finalizeBattle()
     assertEquals(1000.0, result.initialPlayerSnapshot?.hp ?: -1.0, 0.01)
     assertTrue((result.finalPlayerSnapshot?.hp ?: 1000.0) < 900.0)
@@ -653,6 +744,7 @@ class CombatEngineTest {
 
     engine.beginBattle(listOf(buffLeft, unbuffedDup), listOf(dummy), playerMaxHp = 500.0, enemyMaxHp = 500.0)
     engine.step(1.05)
+    while (!engine.isFinished) engine.step(1.0)
     val result = engine.finalizeBattle()
 
     assertEquals(7.0, result.permanentBonusesBySlot[0]?.get("damage") ?: 0.0, 0.001)
@@ -686,4 +778,164 @@ class CombatEngineTest {
     assertEquals(-150, shrinkResult.playerMaxHpDelta)
     assertEquals(650, shrinkResult.newMaxTowerHp)
   }
+
+  @Test
+  fun `lethal burn tick stops before the opposing tower tick`() {
+    val engine = CombatEngine()
+    val player = item("player_burn", cooldown = 1.0, abilityEffect = "none").copy(baseStats = CombatStats(cooldown = 1.0, burn = 1))
+    val enemy = item("enemy_burn", cooldown = 1.0, abilityEffect = "none").copy(baseStats = CombatStats(cooldown = 1.0, burn = 1))
+
+    engine.beginBattle(listOf(player), listOf(enemy), playerMaxHp = 1.0, enemyMaxHp = 1.0)
+    engine.step(2.05)
+    val result = engine.finalizeBattle()
+
+    assertEquals("ENEMY", result.winner)
+    assertEquals(1.0, result.finalEnemySnapshot!!.hp, 0.001)
+  }
+
+  @Test
+  fun `lethal poison tick stops before the opposing tower tick`() {
+    val engine = CombatEngine()
+    val player = item("player_poison", cooldown = 1.0, abilityEffect = "none").copy(
+      baseStats = CombatStats(cooldown = 1.0, poison = 1)
+    )
+    val enemy = item("enemy_poison", cooldown = 1.0, abilityEffect = "none").copy(
+      baseStats = CombatStats(cooldown = 1.0, poison = 1)
+    )
+
+    engine.beginBattle(listOf(player), listOf(enemy), playerMaxHp = 1.0, enemyMaxHp = 1.0)
+    engine.step(2.05)
+    val result = engine.finalizeBattle()
+
+    assertEquals("ENEMY", result.winner)
+    assertEquals(1.0, result.finalEnemySnapshot!!.hp, 0.001)
+  }
+
+  @Test
+  fun `equal passive towers resolve through overtime instead of a simulation timeout`() {
+    val engine = CombatEngine()
+    val player = item("player_passive", damage = 0.0, cooldown = 999.0)
+    val enemy = item("enemy_passive", damage = 0.0, cooldown = 999.0)
+
+    val result = engine.startBattle(listOf(player), listOf(enemy), playerMaxHp = 100.0)
+
+    assertTrue("Battle should continue into overtime", result.durationSeconds > 60.0)
+    assertTrue("Overtime should determine the result", result.reason.contains("Overtime") || result.reason.contains("Both towers"))
+  }
+
+
+  @Test
+  fun `permanent charge increases are returned with the target item instance`() {
+    val engine = CombatEngine()
+    val charger = item("charger", cooldown = 1.0, charge = 1, abilityEffect = "change_charge").copy(
+      ability = CombatAbility(
+        effectType = "change_charge",
+        target = "right",
+        duration = "permanent",
+        extra = mapOf("position" to "right", "amount" to 1),
+      )
+    )
+    val receiver = item("receiver", damage = 100.0, cooldown = 1.0, charge = 1)
+    val enemy = item("dummy", damage = 0.0, cooldown = 999.0)
+
+    val result = engine.startBattle(listOf(charger, receiver), listOf(enemy), playerMaxHp = 1000.0)
+
+    assertEquals(1.0, result.permanentBonusesBySlot[1]?.get("charge") ?: 0.0, 0.001)
+  }
+
+
+  @Test
+  fun `crit resistance reduces bonus crit damage and bonus ailment stacks only`() {
+    val engine = CombatEngine()
+    val attacker = item("critical_attacker", damage = 100.0, cooldown = 1.0, crit = 100.0).copy(
+      baseStats = CombatStats(damage = 100.0, cooldown = 1.0, crit = 100.0, poison = 2)
+    )
+    val defender = item("resistant_defender", damage = 0.0, cooldown = 999.0).copy(
+      baseStats = CombatStats(cooldown = 999.0, critResistance = 50.0)
+    )
+
+    engine.beginBattle(listOf(attacker), listOf(defender), playerMaxHp = 1000.0, enemyMaxHp = 1000.0)
+    engine.step(1.05)
+
+    assertEquals(850.0, engine.getTowerSnapshot(1).hp, 0.01)
+    assertEquals(3, engine.getTowerSnapshot(1).ailments["poison"])
+  }
+
+
+  @Test
+  fun `nested chain branches can exceed ten thousand resolutions without a gameplay cap`() {
+    val engine = CombatEngine()
+    val chainCondition = listOf(mapOf("trigger_count" to 6000, "operator" to "<="))
+    val itemA = item("chain_a", damage = 0.0, cooldown = 1.0, abilityEffect = "gain_self_stat").copy(
+      ability = CombatAbility(
+        effectType = "gain_self_stat",
+        duration = "permanent",
+        extra = mapOf(
+          "stat_name" to "damage",
+          "amount" to 1.0,
+          "conditions" to chainCondition,
+          "chain_targets" to listOf(1),
+        ),
+      )
+    )
+    val itemB = item("chain_b", damage = 0.0, cooldown = 999.0, abilityEffect = "gain_self_stat").copy(
+      ability = CombatAbility(
+        effectType = "gain_self_stat",
+        duration = "permanent",
+        extra = mapOf(
+          "stat_name" to "damage",
+          "amount" to 1.0,
+          "conditions" to chainCondition,
+          "chain_targets" to listOf(0),
+        ),
+      )
+    )
+    val enemy = item("chain_dummy", damage = 0.0, cooldown = 999.0)
+
+    val result = engine.startBattle(listOf(itemA, itemB), listOf(enemy), playerMaxHp = 1000.0)
+    val totalChainBuff = (result.permanentBonusesBySlot[0]?.get("damage") ?: 0.0) +
+      (result.permanentBonusesBySlot[1]?.get("damage") ?: 0.0)
+
+    assertTrue("Expected more than 10,000 chain resolutions, got $totalChainBuff", totalChainBuff > 11_000.0)
+  }
+
+
+  @Test
+  fun `Battle Start structured trigger runs once and not again on normal activation`() {
+    val engine = CombatEngine()
+    val startAbility = item("start_gold", damage = 0.0, cooldown = 1.0, abilityEffect = "gain_gold").copy(
+      ability = CombatAbility(
+        effectType = "gain_gold",
+        trigger = "battle_start",
+        extra = mapOf("gold" to 5),
+      )
+    )
+    val enemy = item("start_dummy", damage = 0.0, cooldown = 999.0)
+
+    val result = engine.startBattle(listOf(startAbility), listOf(enemy), playerMaxHp = 1000.0)
+
+    assertEquals(5, result.playerGoldGained)
+  }
+
+
+  @Test
+  fun `overtime is not forcibly finalized at one thousand seconds`() {
+    val engine = CombatEngine()
+    fun shieldedStartItem(name: String) = item(name, damage = 0.0, cooldown = 999.0).copy(
+      ability = CombatAbility(
+        effectType = "on_trigger_gain_block",
+        trigger = "battle_start",
+        extra = mapOf("block_bonus" to 3_000_000.0),
+      )
+    )
+
+    val result = engine.startBattle(
+      listOf(shieldedStartItem("player_overtime_shield")),
+      listOf(shieldedStartItem("enemy_overtime_shield")),
+      playerMaxHp = 1000.0,
+    )
+
+    assertTrue("Expected genuine overtime resolution after 1,000s, got ${result.durationSeconds}", result.durationSeconds > 1000.0)
+  }
+
 }

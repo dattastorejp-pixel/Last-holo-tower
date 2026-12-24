@@ -210,18 +210,6 @@ fun MainMenuScreen(
             verticalAlignment = Alignment.Bottom,
           ) {
             Image(
-              painter = painterResource(id = R.drawable.img_btn_casual_live),
-              contentDescription = "Casual Live",
-              contentScale = ContentScale.Fit,
-              modifier = Modifier
-                .height(ticketHeight)
-                .aspectRatio(297f / 182f)
-                .shadow(10.dp, RoundedCornerShape(14.dp))
-                .clip(RoundedCornerShape(14.dp))
-                .clickable { viewModel.openModeLobby(MatchMode.CASUAL) }
-                .testTag("banner_casual"),
-            )
-            Image(
               painter = painterResource(id = R.drawable.img_btn_ranked_stage),
               contentDescription = "Ranked Stage",
               contentScale = ContentScale.Fit,

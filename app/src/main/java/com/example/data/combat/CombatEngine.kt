@@ -13,7 +13,6 @@ class CombatEngine {
     companion object {
         private const val BATTLE_SECONDS = 60.0
         private const val STEP_SECONDS = 0.01
-        private const val MAX_CHAIN_BUDGET = 10_000
     }
 
     private var elapsed = 0.0
@@ -28,7 +27,6 @@ class CombatEngine {
     private var winner = ""
     private var finishReason = ""
     private val towers = mutableListOf<TowerCombatState>()
-    private var chainResolutionsThisEvent = 0
     private val chainQueue = mutableListOf<ChainBranch>()
     private var resolvingChain = false
     private val log = mutableListOf<CombatEvent>()
@@ -37,6 +35,8 @@ class CombatEngine {
     private var newMaxTowerHp = 0
     private var playerMaxHpDelta = 0.0
     private val bleedHoldTicks = intArrayOf(0, 0)
+    private var dispatchingHealTrigger = false
+    private var dispatchingDebuffTrigger = false
     private var initialSnapshots: List<TowerSnapshot> = emptyList()
 
     private data class DamageResolution(val hpDamage: Double, val absorbed: Double) {
@@ -75,18 +75,11 @@ class CombatEngine {
 
     fun step(deltaSeconds: Double) {
         if (finished || deltaSeconds <= 0.0) return
-        val maxRemaining = (1000.0 - elapsed).coerceAtLeast(0.0)
-        val delta = min(deltaSeconds, maxRemaining)
-        if (delta > 0.0) {
-            advance(delta)
-        }
-        if (elapsed >= 1000.0 - 0.0001 && !finished) {
-            finishIfNotFinished()
-        }
+        advance(deltaSeconds)
     }
 
     fun finalizeBattle(): BattleResult {
-        finishIfNotFinished()
+        check(finished) { "Battle cannot be finalized before a tower is defeated." }
         val events = log.toList()
         val finalSnapshots = listOf(
             getTowerSnapshot(0),
@@ -143,11 +136,8 @@ class CombatEngine {
             mods = mods,
             isBoss = isBoss,
         )
-        var remaining = 1000.0
-        while (remaining > 0.0 && !finished) {
-            val stepSize = min(STEP_SECONDS, remaining)
-            remaining -= stepSize
-            advance(stepSize)
+        while (!finished) {
+            advance(STEP_SECONDS)
         }
         return finalizeBattle()
     }
@@ -165,7 +155,6 @@ class CombatEngine {
         winner = ""
         finishReason = ""
         towers.clear()
-        chainResolutionsThisEvent = 0
         chainQueue.clear()
         resolvingChain = false
         log.clear()
@@ -194,11 +183,13 @@ class CombatEngine {
         )
         for (i in 0 until min(9, items.size)) {
             val item = items[i] ?: continue
-            val isActive = item.baseStats.charge != 0
+            val permanentChargeBonus = item.permanentBonusStats["charge"]?.toInt() ?: 0
+            val initialCharges = if (item.baseStats.charge < 0) -1 else (item.baseStats.charge + permanentChargeBonus).coerceAtLeast(0)
+            val isActive = initialCharges != 0
             tower.items[i] = item.copy(
                 nextActivationAt = if (isActive) effectiveCooldown(side, item) else Double.POSITIVE_INFINITY,
-                charges = item.baseStats.charge,
-                maxCharges = item.baseStats.charge,
+                charges = initialCharges,
+                maxCharges = initialCharges,
                 active = isActive,
                 pendingMulticast = 0,
                 shockDelayTotal = 0.0,
@@ -332,12 +323,19 @@ class CombatEngine {
         val enemySide = 1 - side
         val isPlayer = side == 0
         val abilityType = item.ability.effectType
-        chainResolutionsThisEvent = 0
         item.triggerCount++
 
         val critChance = (item.stat("crit") + if (isPlayer) modifiers.critChanceFlat else 0.0).coerceIn(0.0, 100.0)
         val isCritical = rollCrit(critChance)
-        val critMult = critMultiplierFromBonus(item.stat("crit_multiplier_bonus")) * (if (isPlayer) modifiers.critDamageMult else 1.0)
+        val critResistance = towers[enemySide].items.filterNotNull()
+            .sumOf { it.stat("crit_resistance") }.coerceIn(0.0, 100.0)
+        val rawCritMult = critMultiplierFromBonus(item.stat("crit_multiplier_bonus")) *
+            (if (isPlayer) modifiers.critDamageMult else 1.0)
+        // Resistance reduces the bonus above a normal 1x hit; the crit floor remains 1.1x.
+        val critBonus = max(0.0, rawCritMult - 1.0)
+        val critMult = if (rawCritMult > 1.0) {
+            max(1.1, 1.0 + critBonus * (1.0 - critResistance / 100.0))
+        } else rawCritMult
         var baseDamage = max(0.0, item.stat("damage"))
 
         if (isPlayer) {
@@ -366,10 +364,10 @@ class CombatEngine {
         var shock = max(0, item.stat("shock").toInt())
 
         if (isCritical) {
-            poison = criticalAilmentAmount(poison, critMult)
-            burn = criticalAilmentAmount(burn, critMult)
-            bleed = criticalAilmentAmount(bleed, critMult)
-            shock = criticalAilmentAmount(shock, critMult)
+            poison = criticalAilmentAmount(poison, critMult, critResistance)
+            burn = criticalAilmentAmount(burn, critMult, critResistance)
+            bleed = criticalAilmentAmount(bleed, critMult, critResistance)
+            shock = criticalAilmentAmount(shock, critMult, critResistance)
         }
 
         if (abilityType != "enemy_poison_ramp_and_chance_self_poison") {
@@ -404,6 +402,11 @@ class CombatEngine {
             }
         }
 
+        if (poison > 0) dispatchEventAbilities(side, "debuff_applied", Ailment.POISON)
+        if (burn > 0) dispatchEventAbilities(side, "debuff_applied", Ailment.BURN)
+        if (bleed > 0) dispatchEventAbilities(side, "debuff_applied", Ailment.BLEED)
+        if (shock > 0) dispatchEventAbilities(side, "debuff_applied", Ailment.SHOCK)
+
         val foodBonus = if (isPlayer && item.hasType("Food")) modifiers.foodHealFlat.toDouble() else 0.0
         val heal = item.stat("heal") + foodBonus
         if (heal >= 0.0) {
@@ -422,6 +425,7 @@ class CombatEngine {
             heal(side, damageRes.total * lifestealPct / 100.0, allowOvercap = false)
         }
 
+        dispatchEventAbilities(side, "crit", isCritical = isCritical)
         if (isCritical) {
             if (abilityType == "bleed_on_crit") {
                 val critBleed = item.ability.extra["bleed"]?.toString()?.toIntOrNull() ?: 3
@@ -440,8 +444,13 @@ class CombatEngine {
             }
         }
 
-        applyActivationAbility(side, enemySide, slot, item, abilityType)
         towers[side].items[slot] = item
+        applyActivationAbility(side, enemySide, slot, item, abilityType)
+        if (item.ability.extra["on_activate"]?.toString() == "heal_per_enemy_poison") {
+            val poisonCount = towers[enemySide].ailments[Ailment.POISON] ?: 0
+            val perStack = item.ability.extra["amount"]?.toString()?.toDoubleOrNull() ?: 1.0
+            heal(side, poisonCount * perStack)
+        }
         val summary = buildString {
             append(item.name)
             if (dealt > 0.0) {
@@ -464,9 +473,121 @@ class CombatEngine {
     private fun applyActivationAbility(
         ownSide: Int, enemySide: Int, slot: Int, item: CombatItem, abilityType: String, allowChains: Boolean = true
     ) {
+        val trigger = normalizeTrigger(item.ability.trigger)
+        if (allowChains && trigger != "activate") return
+        if (!allowChains && trigger != "battle_start") return
         if (!conditionsPass(item.ability, towers[ownSide], slot)) return
+        // Store the current activation state before resolving nested chains so branches
+        // observe and preserve this item's trigger count and accumulated bonuses.
+        towers[ownSide].items[slot] = item
 
         when (abilityType) {
+            "self_and_enemy_shock" -> {
+                val scale = item.ability.extra["scaling"]?.toString()?.toIntOrNull() ?: 1
+                addAilment(ownSide, Ailment.SHOCK, (item.ability.extra["self_shock"]?.toString()?.toIntOrNull() ?: 0) + (item.triggerCount - 1) * scale)
+                addAilment(enemySide, Ailment.SHOCK, (item.ability.extra["enemy_shock"]?.toString()?.toIntOrNull() ?: 0) + (item.triggerCount - 1) * scale)
+            }
+            "buff_and_chain_trigger" -> {
+                val position = item.ability.extra["position"]?.toString() ?: "above"
+                val targetSlot = resolvePositions(position, slot).firstOrNull() ?: -1
+                if (targetSlot >= 0) {
+                    val stat = item.ability.extra["stat"]?.toString() ?: "crit"
+                    addBonusToSlot(ownSide, targetSlot, stat, item.ability.extra["amount"]?.toString()?.toDoubleOrNull() ?: 0.0, item.ability.duration)
+                    resolveChainBranch(ownSide, slot, targetSlot)
+                }
+            }
+            "lifesteal_buff" -> addBonus(item, "lifesteal", item.ability.extra["amount"]?.toString()?.toDoubleOrNull() ?: 0.0, item.ability.duration)
+            "cleanse_all" -> {
+                val position = item.ability.extra["position"]?.toString() ?: "above"
+                val targetSlot = resolvePositions(position, slot).firstOrNull() ?: -1
+                val requiredType = item.ability.extra["item_type"]?.toString()
+                if (targetSlot >= 0 && (requiredType == null || slotHasType(ownSide, targetSlot, requiredType))) {
+                    val amount = item.ability.extra["amount"]?.toString()?.toIntOrNull() ?: 1
+                    Ailment.values().forEach { ailment ->
+                        towers[ownSide].ailments[ailment] = max(0, (towers[ownSide].ailments[ailment] ?: 0) - amount)
+                    }
+                }
+            }
+            "block_and_crit_resist" -> {
+                towers[ownSide].block += item.ability.extra["block"]?.toString()?.toDoubleOrNull() ?: 0.0
+                addBonus(item, "crit_resistance", item.ability.extra["crit_resistance"]?.toString()?.toDoubleOrNull() ?: 0.0, item.ability.duration)
+            }
+            "heal_per_enemy_poison_and_cleanse" -> {
+                val poisonCount = towers[enemySide].ailments[Ailment.POISON] ?: 0
+                val perStack = item.ability.extra["heal_per_stack"]?.toString()?.toDoubleOrNull() ?: 2.0
+                val maxHeal = item.ability.extra["max_heal"]?.toString()?.toDoubleOrNull() ?: Double.POSITIVE_INFINITY
+                heal(ownSide, min(poisonCount * perStack, maxHeal))
+                val cleanse = item.ability.extra["cleanse_poison"]?.toString()?.toIntOrNull() ?: 0
+                towers[ownSide].ailments[Ailment.POISON] = max(0, (towers[ownSide].ailments[Ailment.POISON] ?: 0) - cleanse)
+            }
+            "restore_charge_and_chain" -> {
+                val position = item.ability.extra["position"]?.toString() ?: "right"
+                val targetSlot = resolvePositions(position, slot).firstOrNull() ?: -1
+                val target = towers[ownSide].items.getOrNull(targetSlot)
+                if (target != null && target.maxCharges > 0) {
+                    val restore = item.ability.extra["amount"]?.toString()?.toIntOrNull() ?: 1
+                    target.charges = min(target.maxCharges, target.charges + restore)
+                    target.active = target.charges > 0
+                    towers[ownSide].items[targetSlot] = target
+                    resolveChainBranch(ownSide, slot, targetSlot)
+                }
+            }
+            "cooldown_reduce_and_freeze", "cd_reduce_and_delay" -> {
+                val reduction = item.ability.extra["cd_reduce"]?.toString()?.toDoubleOrNull() ?: 0.2
+                item.nextActivationAt = max(elapsed + 1.0, item.nextActivationAt - reduction)
+                val delay = item.ability.extra["freeze_sec"]?.toString()?.toDoubleOrNull()
+                    ?: item.ability.extra["delay_sec"]?.toString()?.toDoubleOrNull() ?: 0.4
+                val candidates = towers[enemySide].items.withIndex().filter { it.value != null && it.value!!.active }
+                candidates.randomOrNull()?.value?.let { target ->
+                    target.nextActivationAt = max(elapsed, target.nextActivationAt) + delay
+                }
+            }
+            "charge_and_cd_reduce" -> {
+                val position = item.ability.extra["position"]?.toString() ?: "right"
+                val targetSlot = resolvePositions(position, slot).firstOrNull() ?: -1
+                val target = towers[ownSide].items.getOrNull(targetSlot)
+                if (target != null && target.maxCharges > 0) {
+                    val restore = item.ability.extra["charge"]?.toString()?.toIntOrNull() ?: 1
+                    target.charges = min(target.maxCharges, target.charges + restore)
+                    target.active = target.charges > 0
+                    val reduction = item.ability.extra["cd_reduce"]?.toString()?.toDoubleOrNull() ?: 0.2
+                    target.nextActivationAt = max(elapsed + 1.0, target.nextActivationAt - reduction)
+                    towers[ownSide].items[targetSlot] = target
+                }
+            }
+            "block_and_crit_mult" -> {
+                towers[ownSide].block += item.ability.extra["block"]?.toString()?.toDoubleOrNull() ?: 0.0
+                addBonus(item, "crit_multiplier_bonus", item.ability.extra["crit_mult_bonus"]?.toString()?.toDoubleOrNull() ?: 0.0, item.ability.duration)
+            }
+            "conditional_block" -> {
+                val position = item.ability.extra["position"]?.toString() ?: "above"
+                val targetSlot = resolvePositions(position, slot).firstOrNull() ?: -1
+                val requiredType = item.ability.extra["item_type"]?.toString() ?: "Mascot"
+                if (targetSlot >= 0 && slotHasType(ownSide, targetSlot, requiredType)) {
+                    towers[ownSide].block += item.ability.extra["amount"]?.toString()?.toDoubleOrNull() ?: 0.0
+                }
+            }
+            "enemy_burn" -> {
+                addAilment(enemySide, Ailment.BURN, item.ability.extra["amount"]?.toString()?.toIntOrNull() ?: 0)
+                towers[ownSide].block += item.ability.extra["on_activate_block"]?.toString()?.toDoubleOrNull() ?: 0.0
+            }
+            "enemy_poison" -> addAilment(enemySide, Ailment.POISON, item.ability.extra["amount"]?.toString()?.toIntOrNull() ?: 0)
+            "crit_and_multicast" -> {
+                val position = item.ability.extra["position"]?.toString() ?: "left"
+                val targetSlot = resolvePositions(position, slot).firstOrNull() ?: -1
+                val requiredType = item.ability.extra["item_type"]?.toString()
+                if (targetSlot >= 0 && (requiredType == null || slotHasType(ownSide, targetSlot, requiredType))) {
+                    addBonusToSlot(ownSide, targetSlot, "crit", item.ability.extra["crit"]?.toString()?.toDoubleOrNull() ?: 0.0, "current_battle")
+                    addBonusToSlot(ownSide, targetSlot, "multicast", item.ability.extra["multicast"]?.toString()?.toDoubleOrNull() ?: 0.0, "current_battle")
+                }
+            }
+            "multicast_buff" -> addBonus(item, "multicast", item.ability.extra["amount"]?.toString()?.toDoubleOrNull() ?: 1.0, "current_battle")
+            "permanent_heal" -> {
+                val amount = item.ability.extra["amount"]?.toString()?.toDoubleOrNull() ?: 1.0
+                addBonus(item, "heal", amount, "permanent")
+                val poisonCount = towers[enemySide].ailments[Ailment.POISON] ?: 0
+                heal(ownSide, poisonCount * amount)
+            }
             "on_trigger_gain_block" -> {
                 towers[ownSide].block += item.ability.extra["block_bonus"]?.toString()?.toDoubleOrNull() ?: 1.0
             }
@@ -478,7 +599,13 @@ class CombatEngine {
             "adjacent_type_count_shield" -> {
                 var matching = 0
                 val reqType = item.ability.extra["required_item_type"]?.toString() ?: "Mascot"
-                for (neighbor in listOf(slot - 3, slot - 1, slot + 1, slot + 3)) {
+                val configuredPositions = item.ability.extra["positions"] as? List<*>
+                val neighbors = if (configuredPositions.isNullOrEmpty()) {
+                    resolvePositions("adjacent", slot)
+                } else {
+                    configuredPositions.flatMap { resolvePositions(it.toString(), slot) }
+                }.distinct().sorted()
+                for (neighbor in neighbors) {
                     if (isValidAdjacent(slot, neighbor) && slotHasType(ownSide, neighbor, reqType)) {
                         matching++
                     }
@@ -486,10 +613,73 @@ class CombatEngine {
                 val perMatch = item.ability.extra["shield_per_matching_item"]?.toString()?.toIntOrNull() ?: 2
                 towers[ownSide].block += matching * perMatch
             }
+            "gain_block_if_position_type", "gain_block_if_adjacent_type" -> {
+                towers[ownSide].block += item.ability.extra["block"]?.toString()?.toDoubleOrNull() ?: 1.0
+            }
+            "gain_stat_if_position_type", "gain_self_stat" -> {
+                val statName = item.ability.extra["stat_name"]?.toString() ?: "damage"
+                val amount = item.ability.extra["amount"]?.toString()?.toDoubleOrNull() ?: 1.0
+                addBonus(item, statName, amount, item.ability.duration)
+            }
+            "gain_stat_per_adjacent_type" -> {
+                val requiredType = item.ability.extra["required_item_type"]?.toString() ?: "Weapon"
+                val matching = resolvePositions("adjacent", slot).count { slotHasType(ownSide, it, requiredType) }
+                if (matching > 0) {
+                    val statName = item.ability.extra["stat_name"]?.toString() ?: "crit"
+                    val amount = item.ability.extra["amount"]?.toString()?.toDoubleOrNull() ?: 1.0
+                    addBonus(item, statName, amount * matching, item.ability.duration)
+                }
+            }
+            "buff_position_stat" -> {
+                val position = item.ability.extra["position"]?.toString() ?: "left"
+                val targetSlot = resolvePositions(position, slot).firstOrNull() ?: -1
+                val statName = item.ability.extra["stat_name"]?.toString() ?: "damage"
+                val amount = item.ability.extra["amount"]?.toString()?.toDoubleOrNull() ?: 1.0
+                addBonusToSlot(ownSide, targetSlot, statName, amount, item.ability.duration)
+            }
+            "buff_adjacent_type_stat" -> {
+                val requiredType = item.ability.extra["required_item_type"]?.toString() ?: "Mascot"
+                val statName = item.ability.extra["stat_name"]?.toString() ?: "shield"
+                val amount = item.ability.extra["amount"]?.toString()?.toDoubleOrNull() ?: 1.0
+                for (targetSlot in resolvePositions("adjacent", slot).sorted()) {
+                    if (slotHasType(ownSide, targetSlot, requiredType)) {
+                        addBonusToSlot(ownSide, targetSlot, statName, amount, item.ability.duration)
+                    }
+                }
+            }
+            "heal_per_adjacent_type" -> {
+                val requiredType = item.ability.extra["required_item_type"]?.toString() ?: "Magic"
+                val matching = resolvePositions("adjacent", slot).count { slotHasType(ownSide, it, requiredType) }
+                val amount = item.ability.extra["heal_per_item"]?.toString()?.toDoubleOrNull() ?: 1.0
+                heal(ownSide, matching * amount)
+            }
+            "ailment_if_position_type", "ailment_if_adjacent_type" -> {
+                val ailmentName = item.ability.extra["ailment"]?.toString() ?: "poison"
+                val ailment = Ailment.values().firstOrNull { it.name.equals(ailmentName, ignoreCase = true) }
+                val amount = item.ability.extra["amount"]?.toString()?.toIntOrNull() ?: 1
+                if (ailment != null) addAilment(enemySide, ailment, amount)
+            }
+            "random_enemy_ailment" -> {
+                val ailment = listOf(Ailment.BURN, Ailment.POISON, Ailment.BLEED).random()
+                val amount = item.ability.extra["amount"]?.toString()?.toIntOrNull() ?: 1
+                addAilment(enemySide, ailment, amount)
+            }
+            "heal_if_adjacent_type" -> {
+                val requiredType = item.ability.extra["required_item_type"]?.toString() ?: "Mascot"
+                val hasAdjacent = listOf(slot - 3, slot - 1, slot + 1, slot + 3)
+                    .any { neighbor -> isValidAdjacent(slot, neighbor) && slotHasType(ownSide, neighbor, requiredType) }
+                if (hasAdjacent) {
+                    heal(ownSide, item.ability.extra["heal"]?.toString()?.toDoubleOrNull() ?: 2.0)
+                }
+            }
+            "self_lifesteal_ramp" -> {
+                val bonus = item.ability.extra["lifesteal_bonus_each_trigger"]?.toString()?.toDoubleOrNull() ?: 5.0
+                addBonus(item, "lifesteal", bonus, item.ability.duration)
+            }
             "heal_per_enemy_poison" -> {
                 val poisonCount = towers[enemySide].ailments[Ailment.POISON] ?: 0
                 val healPerStack = item.ability.extra["heal_per_stack"]?.toString()?.toDoubleOrNull() ?: 2.0
-                val maxHeal = item.ability.extra["maximum_heal"]?.toString()?.toDoubleOrNull() ?: 6.0
+                val maxHeal = item.ability.extra["maximum_heal"]?.toString()?.toDoubleOrNull() ?: Double.POSITIVE_INFINITY
                 val extraHeal = min(poisonCount * healPerStack, maxHeal)
                 heal(ownSide, extraHeal)
             }
@@ -565,6 +755,30 @@ class CombatEngine {
                 }
             }
             "chance_self_burn_on_non_crit" -> {}
+            "change_charge" -> {
+                val amount = item.ability.extra["amount"]?.toString()?.toIntOrNull() ?: 0
+                if (amount <= 0) return
+                val position = item.ability.extra["position"]?.toString() ?: item.ability.target
+                val targets = resolvePositions(position, slot).sorted()
+                for (targetSlot in targets) {
+                    val target = towers[ownSide].items[targetSlot] ?: continue
+                    // Unlimited-charge items do not need a charge increase.
+                    if (target.maxCharges < 0) continue
+                    val requiredType = item.ability.extra["required_item_type"]?.toString()
+                    if (requiredType != null && !target.hasType(requiredType)) continue
+                    val wasEmpty = target.charges == 0
+                    addBonus(target, "charge", amount.toDouble(), item.ability.duration)
+                    target.maxCharges += amount
+                    target.charges += amount
+                    target.active = true
+                    if (wasEmpty) {
+                        target.nextActivationAt = elapsed + effectiveCooldown(ownSide, target)
+                        target.pendingMulticast = 0
+                        target.shockDelayTotal = 0.0
+                    }
+                    towers[ownSide].items[targetSlot] = target
+                }
+            }
             "restore_right_charge" -> {
                 val rightSlot = slot + 1
                 if (slot % 3 < 2 && rightSlot < 9 && rightSlot != slot) {
@@ -700,8 +914,104 @@ class CombatEngine {
         if (amount <= 0.0) return
         val maxHp = towers[side].maxHp
         val cap = maxHp * (if (allowOvercap && side == 0) modifiers.overheatCap else if (allowOvercap) 1.5 else 1.0)
-        if (towers[side].hp < cap) {
-            towers[side].hp = min(cap, towers[side].hp + amount)
+        val before = towers[side].hp
+        if (before < cap) {
+            towers[side].hp = min(cap, before + amount)
+        }
+        if (towers[side].hp > before) dispatchEventAbilities(side, "heal")
+    }
+
+    private fun dispatchEventAbilities(side: Int, trigger: String, ailment: Ailment? = null, isCritical: Boolean? = null) {
+        if (trigger == "heal" && dispatchingHealTrigger) return
+        if (trigger == "debuff_applied" && dispatchingDebuffTrigger) return
+        if (trigger == "heal") dispatchingHealTrigger = true
+        if (trigger == "debuff_applied") dispatchingDebuffTrigger = true
+        try {
+            for (slot in 0 until 9) {
+                val item = towers[side].items[slot] ?: continue
+                val isSecondaryHeal = trigger == "heal" &&
+                    item.ability.extra["secondary_trigger"]?.toString()?.removePrefix("on_") == "heal"
+                if (normalizeTrigger(item.ability.trigger) != trigger && !isSecondaryHeal) continue
+                if (isSecondaryHeal && normalizeTrigger(item.ability.trigger) != trigger) {
+                    if (item.ability.extra["secondary_effect"]?.toString() == "block") {
+                        towers[side].block += item.ability.extra["secondary_amount"]?.toString()?.toDoubleOrNull() ?: 0.0
+                    }
+                    continue
+                }
+                val requiredAilment = item.ability.extra["ailment"]?.toString()
+                if (requiredAilment != null && (ailment == null || !ailment.name.equals(requiredAilment, true))) continue
+                if (trigger == "crit" && item.ability.effectType != "chance_self_burn_on_non_crit" && isCritical != true) continue
+                if (trigger == "crit" && item.ability.effectType == "chance_self_burn_on_non_crit" && isCritical == null) continue
+                if (!conditionsPass(item.ability, towers[side], slot)) continue
+                item.triggerCount++
+                when (item.ability.effectType) {
+                    "stat_buff", "gain_stat_if_position_type", "gain_self_stat" -> {
+                        val stat = item.ability.extra["stat"]?.toString()
+                            ?: item.ability.extra["stat_name"]?.toString() ?: "damage"
+                        val amount = item.ability.extra["amount"]?.toString()?.toDoubleOrNull() ?: 1.0
+                        addBonus(item, stat, amount, item.ability.duration)
+                    }
+                    "ailment_on_crit" -> {
+                        val name = item.ability.extra["ailment"]?.toString() ?: "burn"
+                        val target = Ailment.values().firstOrNull { it.name.equals(name, true) }
+                        val amount = item.ability.extra["amount"]?.toString()?.toIntOrNull() ?: 1
+                        if (target != null) addAilment(1 - side, target, amount)
+                    }
+                    "chance_self_burn_on_non_crit" -> {
+                        if (isCritical == true) {
+                            addAilment(1 - side, Ailment.BURN, 1)
+                        } else if (isCritical == false &&
+                            Random.nextDouble() * 100.0 < (item.ability.extra["chance_percent"]?.toString()?.toDoubleOrNull() ?: 5.0)
+                        ) {
+                            addAilment(side, Ailment.BURN, item.ability.extra["burn"]?.toString()?.toIntOrNull() ?: 1)
+                        }
+                    }
+                    "ailment_if_position_type", "left_magic_enemy_poison" -> {
+                        val name = if (item.ability.effectType == "left_magic_enemy_poison") "poison"
+                            else item.ability.extra["ailment"]?.toString() ?: "poison"
+                        val target = Ailment.values().firstOrNull { it.name.equals(name, true) }
+                        val amount = item.ability.extra["enemy_poison"]?.toString()?.toIntOrNull()
+                            ?: item.ability.extra["amount"]?.toString()?.toIntOrNull() ?: 1
+                        if (target != null) addAilment(1 - side, target, amount)
+                    }
+                    "heal_if_position_type", "heal_if_adjacent_type" -> {
+                        val requiredType = item.ability.extra["required_item_type"]?.toString() ?: "Mascot"
+                        val positions = item.ability.extra["conditions"] as? List<*>
+                        val hasMatch = if (!positions.isNullOrEmpty()) {
+                            conditionsPass(item.ability, towers[side], slot)
+                        } else {
+                            resolvePositions("adjacent", slot).any { slotHasType(side, it, requiredType) }
+                        }
+                        if (hasMatch) {
+                            heal(side, item.ability.extra["heal"]?.toString()?.toDoubleOrNull() ?: 2.0)
+                        }
+                    }
+                    "heal_per_enemy_poison", "heal_per_enemy_poison_and_cleanse" -> {
+                        val poisonCount = towers[1 - side].ailments[Ailment.POISON] ?: 0
+                        val perStack = item.ability.extra["heal_per_stack"]?.toString()?.toDoubleOrNull() ?: 2.0
+                        val maxHeal = item.ability.extra["maximum_heal"]?.toString()?.toDoubleOrNull() ?: Double.POSITIVE_INFINITY
+                        heal(side, min(poisonCount * perStack, maxHeal))
+                        if (item.ability.effectType.endsWith("_and_cleanse")) {
+                            Ailment.values().forEach { towers[side].ailments[it] = 0 }
+                        }
+                    }
+                    "chain_trigger", "block_and_chain" -> {
+                        if (item.ability.effectType == "block_and_chain") {
+                            towers[side].block += item.ability.extra["block"]?.toString()?.toDoubleOrNull() ?: 0.0
+                        }
+                        val position = item.ability.extra["position"]?.toString() ?: "above"
+                        val targetSlot = resolvePositions(position, slot).firstOrNull() ?: -1
+                        val requiredType = item.ability.extra["item_type"]?.toString()
+                        if (targetSlot >= 0 && (requiredType == null || slotHasType(side, targetSlot, requiredType))) {
+                            resolveChainBranch(side, slot, targetSlot)
+                        }
+                    }
+                }
+                towers[side].items[slot] = item
+            }
+        } finally {
+            if (trigger == "heal") dispatchingHealTrigger = false
+            if (trigger == "debuff_applied") dispatchingDebuffTrigger = false
         }
     }
 
@@ -718,6 +1028,8 @@ class CombatEngine {
             val combined = burnStacks + bleedStacks
             if (combined > 0) {
                 dealDamage(side, combined.toDouble(), bypassBlock = false, allowReflect = false)
+                checkBattleEnd()
+                if (finished) return
             }
             towers[side].ailments[Ailment.BURN] = max(0, burnStacks - 1)
             if (bleedStacks > 0) {
@@ -760,6 +1072,8 @@ class CombatEngine {
             val poisonStacks = towers[side].ailments[Ailment.POISON] ?: 0
             if (poisonStacks > 0) {
                 dealDamage(side, poisonStacks.toDouble(), bypassBlock = true, allowReflect = false)
+                checkBattleEnd()
+                if (finished) return
                 towers[side].ailments[Ailment.POISON] = poisonStacks - 1
             }
         }
@@ -788,6 +1102,7 @@ class CombatEngine {
                 if (trig != "battle_start") continue
                 if (!conditionsPass(item.ability, towers[side], slot)) continue
                 item.triggerCount++
+                towers[side].items[slot] = item
                 applyActivationAbility(side, 1 - side, slot, item, item.ability.effectType, allowChains = false)
                 towers[side].items[slot] = item
             }
@@ -827,7 +1142,9 @@ class CombatEngine {
             for (side in 0 until 2) {
                 val item = towers[side].items[slot] ?: continue
                 val trig = normalizeTrigger(item.ability.trigger)
-                val qualifies = when (trig) {
+                val secondaryTrigger = normalizeTrigger(item.ability.extra["battle_end_trigger"]?.toString() ?: "")
+                val activeTrigger = if (secondaryTrigger.isNotBlank()) secondaryTrigger else trig
+                val qualifies = when (activeTrigger) {
                     "battle_end" -> true
                     "battle_win" -> (side == 0 && winner == "PLAYER") || (side == 1 && winner == "ENEMY")
                     "battle_lose" -> (side == 0 && winner == "ENEMY") || (side == 1 && winner == "PLAYER")
@@ -846,8 +1163,30 @@ class CombatEngine {
         if (!conditionsPass(item.ability, towers[side], slot)) return
         item.triggerCount++
         val maxHpBonus = item.ability.extra["max_hp_bonus"]?.toString()?.toDoubleOrNull()
+            ?: item.ability.extra["battle_end_amount"]?.toString()?.toDoubleOrNull()
+            ?: if (item.ability.effectType == "max_hp" || item.ability.extra["battle_end_effect"] == "max_hp") {
+                item.ability.extra["amount"]?.toString()?.toDoubleOrNull()
+            } else null
         if (maxHpBonus != null) {
             changeMaxHp(side, maxHpBonus)
+        }
+        if (item.ability.effectType == "permanent_charge") {
+            val position = item.ability.extra["position"]?.toString() ?: "above"
+            val targetSlot = resolvePositions(position, slot).firstOrNull() ?: -1
+            val target = towers[side].items.getOrNull(targetSlot)
+            if (target != null && target.maxCharges > 0) {
+                val amount = item.ability.extra["amount"]?.toString()?.toIntOrNull() ?: 1
+                target.maxCharges += amount
+                target.charges += amount
+                target.active = target.charges > 0
+                towers[side].items[targetSlot] = target
+            }
+        }
+        if (item.ability.effectType in setOf("gain_stat_if_position_type", "gain_self_stat", "stat_buff")) {
+            val statName = item.ability.extra["stat_name"]?.toString()
+                ?: item.ability.extra["stat"]?.toString()
+            val amount = item.ability.extra["amount"]?.toString()?.toDoubleOrNull()
+            if (statName != null && amount != null) addBonus(item, statName, amount, "permanent")
         }
         val permanentBuffs = item.ability.extra["permanent_buffs"] as? Map<*, *> ?: emptyMap<Any?, Any?>()
         for ((statName, amount) in permanentBuffs) {
@@ -870,16 +1209,6 @@ class CombatEngine {
             newMaxTowerHp = newMax.toInt()
         }
         checkBattleEnd()
-    }
-
-    private fun finishIfNotFinished() {
-        if (!finished) {
-            if (towers[0].hp >= towers[1].hp) {
-                finish("PLAYER", "Time limit — player HP higher or equal.")
-            } else {
-                finish("ENEMY", "Time limit — enemy HP higher.")
-            }
-        }
     }
 
     private fun normalizeTrigger(trigger: String): String {
@@ -943,14 +1272,10 @@ class CombatEngine {
             if (targetSlot in 0 until 9 && targetSlot != sourceSlot) targets.add(targetSlot)
         }
         targets.sort()
-        for (ts in targets) chainQueue.add(ChainBranch(side, sourceSlot, ts))
+        for (ts in targets.asReversed()) chainQueue.add(0, ChainBranch(side, sourceSlot, ts))
         if (resolvingChain) return
         resolvingChain = true
         while (chainQueue.isNotEmpty() && !finished) {
-            if (chainResolutionsThisEvent >= MAX_CHAIN_BUDGET) {
-                chainQueue.clear()
-                break
-            }
             val branch = chainQueue.removeAt(0)
             resolveChainBranch(branch.side, branch.sourceSlot, branch.targetSlot)
         }
@@ -960,17 +1285,19 @@ class CombatEngine {
 
     private fun resolveChainBranch(side: Int, sourceSlot: Int, targetSlot: Int) {
         if (finished || targetSlot == sourceSlot) return
-        chainResolutionsThisEvent++
         val target = towers[side].items[targetSlot] ?: return
         if (!target.active) return
         if (target.charges == 0) return
         val ability = target.ability
         val trig = normalizeTrigger(ability.trigger)
-        if (trig == "battle_start" || trig == "battle_end") return
-        if (!conditionsPass(ability, towers[side], targetSlot)) return
+        if (trig in setOf("battle_start", "battle_end", "battle_win", "battle_lose")) return
         val mutableTarget = target.copy(triggerCount = target.triggerCount + 1)
-        applyActivationAbility(side, 1 - side, targetSlot, mutableTarget, ability.effectType)
         towers[side].items[targetSlot] = mutableTarget
+        if (!conditionsPass(ability, towers[side], targetSlot)) {
+            towers[side].items[targetSlot] = target
+            return
+        }
+        applyActivationAbility(side, 1 - side, targetSlot, mutableTarget, ability.effectType)
     }
 
     private fun adjacentSlot(slot: Int, position: String): Int {
@@ -1080,6 +1407,7 @@ class CombatEngine {
                     "damage" -> stats.damage
                     "cooldown" -> stats.cooldown
                     "crit" -> stats.crit
+                    "crit_resistance" -> stats.critResistance
                     "multicast" -> stats.multicast.toDouble()
                     "poison" -> stats.poison.toDouble()
                     "burn" -> stats.burn.toDouble()
@@ -1121,6 +1449,7 @@ class CombatEngine {
             "left", "immediately_left" -> if (sourceSlot % 3 > 0) listOf(sourceSlot - 1) else emptyList()
             "right", "immediately_right" -> if (sourceSlot % 3 < 2) listOf(sourceSlot + 1) else emptyList()
             "above", "immediately_above" -> if (sourceSlot >= 3) listOf(sourceSlot - 3) else emptyList()
+            "side" -> listOfNotNull(if (sourceSlot % 3 > 0) sourceSlot - 1 else null, if (sourceSlot % 3 < 2) sourceSlot + 1 else null)
             "below", "immediately_below" -> if (sourceSlot < 6) listOf(sourceSlot + 3) else emptyList()
             "adjacent" -> {
                 val result = mutableListOf<Int>()
@@ -1148,6 +1477,15 @@ class CombatEngine {
 
     fun getEvents(): List<CombatEvent> {
         return log.toList()
+    }
+
+    fun getTemporaryBonusStats(side: Int): Map<Int, Map<String, Double>> {
+        val items = towers.getOrNull(side)?.items ?: return emptyMap()
+        return items.mapIndexedNotNull { slot, item ->
+            item?.temporaryBonusStats
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { slot to it.toMap() }
+        }.toMap()
     }
 
     fun getTowerSnapshot(side: Int): TowerSnapshot {

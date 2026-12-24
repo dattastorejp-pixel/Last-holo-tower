@@ -24,6 +24,7 @@ data class CombatStats(
     val shield: Double = 0.0,
     val heal: Double = 0.0,
     val lifesteal: Double = 0.0,
+    val critResistance: Double = 0.0,
 )
 
 data class CombatAbility(
@@ -66,6 +67,7 @@ data class CombatItem(
             "cooldown" -> baseStats.cooldown
             "crit" -> baseStats.crit
             "crit_multiplier_bonus" -> baseStats.crit_multiplier_bonus
+            "crit_resistance" -> baseStats.critResistance
             "multicast" -> baseStats.multicast.toDouble()
             "poison" -> baseStats.poison.toDouble()
             "burn" -> baseStats.burn.toDouble()
@@ -153,9 +155,11 @@ fun rollCrit(chancePercent: Double): Boolean {
 
 fun critMultiplierFromBonus(bonus: Double): Double = max(1.1, 2.0 + bonus)
 
-fun criticalAilmentAmount(base: Int, mult: Double): Int {
+fun criticalAilmentAmount(base: Int, mult: Double, critResistancePercent: Double = 0.0): Int {
     if (base <= 0) return 0
-    return ceil(base.toDouble() * mult).toInt()
+    val bonusStacks = max(0.0, base.toDouble() * mult - base)
+    val resistance = (critResistancePercent / 100.0).coerceIn(0.0, 1.0)
+    return ceil(base + bonusStacks * (1.0 - resistance)).toInt()
 }
 
 fun itemStat(item: CombatItem, name: String): Double = item.stat(name)

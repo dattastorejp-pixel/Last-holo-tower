@@ -2,6 +2,7 @@ package com.example.data.combat
 
 import com.example.data.TraitModifiers
 import com.example.data.db.GameItemEntity
+import com.example.data.UnitTagCatalog
 import kotlin.math.max
 import kotlin.random.Random
 
@@ -97,7 +98,7 @@ object EnemyTowerGenerator {
         return CombatItem(
             itemId = entity.drawableKey,
             name = entity.name,
-            unitTag = entity.tags,
+            unitTag = UnitTagCatalog.unitTagsForPack(entity.packId, entity.secondaryPackId, entity.tags).singleOrNull()?.code ?: entity.tags,
             itemTypes = listOf(entity.itemType),
             rarity = entity.rarityTierName,
             cost = entity.cost,
@@ -127,41 +128,13 @@ object EnemyTowerGenerator {
             shock = entity.shock ?: 0,
             shield = (entity.shield ?: 0).toDouble(),
             heal = (entity.heal ?: 0).toDouble(),
-            lifesteal = (entity.lifesteal ?: 0).toDouble()
+            lifesteal = (entity.lifesteal ?: 0).toDouble(),
+            critResistance = (entity.critResistance ?: 0).toDouble()
         )
     }
 
     private fun parseAbility(entity: GameItemEntity): CombatAbility {
-        val text = entity.ability.lowercase()
-        val effectType = when {
-            text.contains("shield") && text.contains("mascot") -> "adjacent_type_count_shield"
-            text.contains("shock") -> "self_and_enemy_shock_ramp"
-            text.contains("crit") && text.contains("damage") -> "self_damage_on_crit"
-            text.contains("burn") && (text.contains("non-crit") || text.contains("noncrit")) -> "chance_self_burn_on_non_crit"
-            text.contains("above") && text.contains("crit") -> "buff_item_above_crit_chance"
-            text.contains("poison") && text.contains("self") -> "enemy_poison_ramp_and_chance_self_poison"
-            text.contains("mascot") && text.contains("heal") -> "left_mascot_self_heal_ramp"
-            text.contains("bleed") && text.contains("crit") -> "bleed_on_crit"
-            text.contains("lifesteal") -> "self_lifesteal_ramp"
-            text.contains("poison") -> "flat_self_poison"
-            text.contains("block") -> "on_trigger_gain_block"
-            text.contains("magic") && text.contains("poison") -> "left_magic_enemy_poison"
-            text.contains("heal") && text.contains("poison") -> "heal_per_enemy_poison"
-            text.contains("charge") && text.contains("right") -> "restore_right_charge"
-            text.contains("gold") -> "gain_gold"
-            text.contains("weapon") && text.contains("shield") -> "shield_if_side_weapon"
-            text.contains("burn") && text.contains("tag") -> "burn_per_adjacent_tag"
-            text.contains("cooldown") -> "reduce_own_remaining_cooldown"
-            text.contains("left") && text.contains("damage") -> "buff_left_item_damage"
-            text.contains("bottom") && text.contains("mascot") -> "bottom_mascot_multicast"
-            text.contains("magic") && text.contains("side") -> "heal_if_side_magic"
-            text.contains("consumable") -> "consumable_add_stats"
-            else -> "on_trigger_gain_block"
-        }
-        return CombatAbility(
-            effectType = effectType,
-            trigger = "on_activate",
-            extra = mapOf()
-        )
+        return CombatAbilityData.fromEntity(entity)
+            ?: CombatAbilityData.fromLegacyDescription(entity.ability, entity.abilityTrigger)
     }
 }

@@ -22,9 +22,11 @@ import com.example.data.db.HoloTowerDatabase
 import com.example.data.db.ItemDrawableRegistry
 import com.example.data.db.ItemRepository
 import com.example.data.db.OwnedItem
+import com.example.data.db.ItemStarMerger
 import com.example.data.combat.BattleRunner
 import com.example.data.combat.BattleRunner.BattleOutcomeDelta
 import com.example.data.combat.CombatEngine
+import com.example.data.combat.CombatAbilityData
 import com.example.data.combat.EnemyTowerGenerator
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -76,6 +78,7 @@ data class LiveBattleState(
     val playerMaxHp: Double = 800.0,
     val playerBlock: Double = 0.0,
     val playerAilments: Map<String, Int> = emptyMap(),
+    val playerItemTemporaryBonusStats: Map<Int, Map<String, Double>> = emptyMap(),
     val enemyHp: Double = 800.0,
     val enemyMaxHp: Double = 800.0,
     val enemyBlock: Double = 0.0,
@@ -125,6 +128,8 @@ data class ShopUiState(
   val selectedBenchIndex: Int? = null,
   val luckyCalloutItem: String = "Sora mascot",
   val statusBanner: String? = null,
+  val activePerk: com.example.data.TowerPerk? = null,
+  val showPerkModal: Boolean = false,
   val enemyTowerSlots: List<GameItemEntity?> = List(9) { null },
   val enemyMaxTowerHp: Int = 800,
   val consumableInventory: List<OwnedItem> = emptyList(),
@@ -210,9 +215,9 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
     battlePlaybackJob?.cancel()
     _uiState.update {
       it.copy(
-        activeModeLobby = mode,
+        activeModeLobby = null,
         selectedMatchMode = mode,
-        showUnitTagSelection = false,
+        showUnitTagSelection = true,
         showTraitSelection = false,
         showShopScreen = false,
         showBattleScreen = false,
@@ -511,6 +516,8 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun returnToShopFromBattle() {
+    val current = _uiState.value
+    if (!current.isYagooBossBattle || _liveBattle.value.isActive || current.battleOutcome == BattleOutcome.NONE) return
     battlePlaybackJob?.cancel()
     _liveBattle.update { it.copy(isActive = false, activePlayerSlot = null, activeEnemySlot = null) }
     _uiState.update { state ->
@@ -694,14 +701,6 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
           shopState = shop.copy(statusBanner = "Need $price Gold to buy ${item.name}."),
         )
       }
-      val emptyTowerIdx = shop.towerSlots.indexOfFirst { it == null }
-      val emptyBenchIdx = shop.benchSlots.indexOfFirst { it == null }
-      if (emptyTowerIdx == -1 && emptyBenchIdx == -1) {
-        return@update state.copy(
-          shopState = shop.copy(statusBanner = "3x3 Tower & Bench are full! Sell an item first."),
-        )
-      }
-
       val ownedItem = OwnedItem(item, price)
       if (item.itemType.lowercase() == "consumable") {
         val nextConsumables = shop.consumableInventory + ownedItem
@@ -718,24 +717,30 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
         )
       }
 
-      val nextTower = shop.towerSlots.toMutableList()
-      val nextBench = shop.benchSlots.toMutableList()
-      if (emptyTowerIdx != -1) {
-        nextTower[emptyTowerIdx] = ownedItem
-      } else {
-        nextBench[emptyBenchIdx] = ownedItem
-      }
+      val mergedInventory = ItemStarMerger.addAndMerge(
+        towerSlots = shop.towerSlots,
+        benchSlots = shop.benchSlots,
+        incoming = ownedItem,
+        catalogue = state.items,
+      ) ?: return@update state.copy(
+        shopState = shop.copy(statusBanner = "3x3 Tower & Bench are full! Sell an item first."),
+      )
       val nextOffers = shop.shopOffers.toMutableList().apply { this[offerIndex] = null }
+      val mergeMessage = if (mergedInventory.merges > 0) {
+        " Auto-merged ${mergedInventory.merges} pair${if (mergedInventory.merges == 1) "" else "s"}."
+      } else {
+        ""
+      }
 
       state.copy(
         shopState = shop.copy(
           gold = shop.gold - price,
-          towerSlots = nextTower,
-          benchSlots = nextBench,
+          towerSlots = mergedInventory.towerSlots,
+          benchSlots = mergedInventory.benchSlots,
           shopOffers = nextOffers,
           selectedTowerIndex = null,
           selectedBenchIndex = null,
-          statusBanner = "Placed ${item.name} into ${if (emptyTowerIdx != -1) "Tower slot ${emptyTowerIdx + 1}" else "Bench"}.",
+          statusBanner = "Purchased ${item.name}.$mergeMessage",
         ),
       )
     }
@@ -759,29 +764,53 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
       }
       val target = targetSlots[resolvedIdx]!!
       val cEntity = consumable.entity
-      val statKey = when {
-        (cEntity.shield ?: 0) > 0 -> "shield"
-        (cEntity.heal ?: 0) > 0 -> "heal"
-        (cEntity.crit ?: 0) > 0 -> "crit"
-        else -> "damage"
+      val consumableText = cEntity.ability
+      val bonuses = linkedMapOf<String, Double>()
+      val statPattern = Regex("""\+(\d+)\s+(damage|poison|burn|bleed|shock|shield|block|heal|lifesteal|crit|multicast|charge)(?:\s+and\s+(damage|poison|burn|bleed|shock|shield|block|heal|lifesteal|crit|multicast|charge))?""", RegexOption.IGNORE_CASE)
+      statPattern.findAll(consumableText).forEach { match ->
+        val amount = match.groupValues[1].toDoubleOrNull() ?: 0.0
+        listOf(match.groupValues[2], match.groupValues[3]).filter { it.isNotBlank() }.forEach { rawStat ->
+          val key = if (rawStat.equals("block", true)) "shield" else rawStat.lowercase()
+          bonuses[key] = (bonuses[key] ?: 0.0) + amount
+        }
       }
-      val bonusAmt = when (statKey) {
-        "shield" -> (cEntity.shield ?: 5).toDouble()
-        "heal" -> (cEntity.heal ?: 5).toDouble()
-        "crit" -> (cEntity.crit ?: 5).toDouble()
-        else -> (cEntity.damage ?: 5).coerceAtLeast(1).toDouble()
+      val entityStats = mapOf(
+        "damage" to cEntity.damage,
+        "poison" to cEntity.poison,
+        "burn" to cEntity.burn,
+        "bleed" to cEntity.bleed,
+        "shock" to cEntity.shock,
+        "shield" to cEntity.shield,
+        "heal" to cEntity.heal,
+        "lifesteal" to cEntity.lifesteal,
+        "crit" to cEntity.crit,
+        "multicast" to cEntity.multicast,
+      )
+      entityStats.forEach { (key, value) ->
+        if (value != null && value > 0 && key !in bonuses) bonuses[key] = value.toDouble()
       }
-      val nextBonuses = target.permanentBonusStats.toMutableMap().apply {
-        this[statKey] = (this[statKey] ?: 0.0) + bonusAmt
+      val addedTypeMatch = Regex("""(?i)(?:add|give)\s+item\s+type\s*:?\s*([a-z]+)|(?:add|give)\s+(?:an?\s+)?([a-z]+)\s+(?:item\s+)?type""").find(consumableText)
+      val addedType = addedTypeMatch?.groupValues?.drop(1)?.firstOrNull { it.isNotBlank() }
+
+      if (bonuses.isEmpty() && addedType == null) {
+        return@update state.copy(shopState = shop.copy(statusBanner = "${cEntity.name} has no supported consumable effect."))
       }
-      targetSlots[resolvedIdx] = target.copy(permanentBonusStats = nextBonuses)
+
+      val nextPermanentBonuses = target.permanentBonusStats.toMutableMap().apply {
+        bonuses.forEach { (key, amount) -> this[key] = (this[key] ?: 0.0) + amount }
+      }
+      val nextAddedTypes = (target.addedItemTypes + listOfNotNull(addedType)).distinct()
+      targetSlots[resolvedIdx] = target.copy(
+        permanentBonusStats = nextPermanentBonuses,
+        addedItemTypes = nextAddedTypes,
+      )
       val nextConsumables = shop.consumableInventory.toMutableList().apply { removeAt(consumableIdx) }
       state.copy(
         shopState = shop.copy(
           towerSlots = if (applyToTower) targetSlots else shop.towerSlots,
           benchSlots = if (applyToTower) shop.benchSlots else targetSlots,
           consumableInventory = nextConsumables,
-          statusBanner = "Applied ${cEntity.name}: +${bonusAmt.toInt()} $statKey to ${target.entity.name}.",
+          statusBanner = "Used ${cEntity.name}: ${bonuses.entries.joinToString { (key, amount) -> "+${amount.toInt()} $key" }} TEMP on ${target.entity.name} (next battle)." + (addedType?.let { " Added type: $it." } ?: ""),
         ),
       )
     }
@@ -1044,6 +1073,56 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
       val resetRerollCost = (3 * (1.0 - modifiers.rerollDiscount)).toInt().coerceAtLeast(1)
       val awardedIncome = calculateDailyIncome(shop.level, modifiers)
       val nextXpCost = (shop.maxXp - shop.xp).coerceAtLeast(1)
+
+      fun applyDayStart(slots: List<OwnedItem?>): List<OwnedItem?> {
+        return slots.mapIndexed { index, owned ->
+          if (owned == null) return@mapIndexed null
+          val ability = CombatAbilityData.fromEntity(owned.entity)
+            ?: CombatAbilityData.fromLegacyDescription(owned.entity.ability, owned.entity.abilityTrigger)
+          if (owned.entity.abilityTrigger != "on_day_start") return@mapIndexed owned
+
+          val description = owned.entity.ability.lowercase()
+          val requiredType = listOf("mascot", "magic", "weapon", "gear", "food")
+            .firstOrNull { description.contains(it) }
+          val position = when {
+            description.contains("immediately to the left") || description.contains("left") -> "left"
+            description.contains("immediately to the right") || description.contains("right") -> "right"
+            description.contains("above") || description.contains("top") -> "above"
+            description.contains("below") || description.contains("bottom") -> "below"
+            else -> null
+          }
+          val targetIndex = when (position) {
+            "left" -> if (index % 3 > 0) index - 1 else -1
+            "right" -> if (index % 3 < 2) index + 1 else -1
+            "above" -> if (index >= 3) index - 3 else -1
+            "below" -> if (index < slots.size - 3) index + 3 else -1
+            else -> -1
+          }
+          val target = slots.getOrNull(targetIndex)
+          val matches = requiredType == null || (
+            target != null && (
+              target.entity.itemType.equals(requiredType, true) ||
+                requiredType in target.addedItemTypes.map { it.lowercase() }
+            )
+          )
+          if (!matches) return@mapIndexed owned
+
+          val stat = when (ability.effectType) {
+            "permanent_heal" -> "heal"
+            "stat_buff" -> ability.extra["stat"]?.toString() ?: "damage"
+            else -> ability.extra["stat_name"]?.toString() ?: if (description.contains("heal")) "heal" else return@mapIndexed owned
+          }
+          val amount = ability.extra["amount"]?.toString()?.toDoubleOrNull()
+            ?: Regex("""(?:\+|gain\s+)(\d+)""").find(description)?.groupValues?.get(1)?.toDoubleOrNull()
+            ?: return@mapIndexed owned
+          val bonuses = owned.permanentBonusStats.toMutableMap()
+          bonuses[stat] = (bonuses[stat] ?: 0.0) + amount
+          owned.copy(permanentBonusStats = bonuses)
+        }
+      }
+
+      val dayStartTower = applyDayStart(shop.towerSlots)
+      val dayStartBench = applyDayStart(shop.benchSlots)
       state.copy(
         shopState = shop.copy(
           day = nextDay,
@@ -1055,6 +1134,8 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
           consumableInventory = emptyList(),
           gold = shop.gold + awardedIncome,
           towerHp = shop.maxTowerHp,
+          towerSlots = dayStartTower,
+          benchSlots = dayStartBench,
           isFrozen = false,
           shopOffers = nextOffers,
           luckyCalloutItem = nextOffers.filterNotNull().maxByOrNull { it.cost }?.name ?: "Hololive Relic",
@@ -1071,7 +1152,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
       val filtered = all.filter { item ->
         UnitTagCatalog.unitTagsForPack(item.packId, item.secondaryPackId, item.tags).any { it in selectedTags }
       }
-      return filtered.ifEmpty { all }
+      return filtered
     }
     val filtered = if (selectedPackIds.isEmpty()) {
       all
@@ -1082,7 +1163,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
           ("alum" in selectedPackIds && item.isAlumni)
       }
     }
-    return filtered.ifEmpty { all }
+    return filtered
   }
 
   private fun rollOffers(
@@ -1093,9 +1174,11 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
   ): List<GameItemEntity?> {
     if (pool.isEmpty()) return List(count) { null }
     val consumablePool = pool.filter { it.itemType.equals("Consumable", ignoreCase = true) }
-      .ifEmpty { allItems.filter { it.itemType.equals("Consumable", ignoreCase = true) } }
-    val legendaryPool = pool.filter { it.rarityTierName == ItemRarityTier.THREE_CRIMSON.name }
-      .ifEmpty { pool.filter { it.rarityTierName == ItemRarityTier.TWO_PURPLE.name } }
+    val legendaryPool = pool.filter {
+      it.rarityTierName in setOf(ItemRarityTier.LEGENDARY.name, ItemRarityTier.THREE_CRIMSON.name)
+    }.ifEmpty {
+      pool.filter { it.rarityTierName in setOf(ItemRarityTier.EPIC.name, ItemRarityTier.TWO_PURPLE.name) }
+    }
     val legendaryChance = (0.01 + modifiers.legendaryRateFlat).coerceIn(0.01, 0.50)
 
     return List(count) {
@@ -1232,7 +1315,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
       val streamedLog = mutableListOf<String>()
       var seenEventCount = engine.getEvents().size
 
-      while (!engine.isFinished && engine.currentElapsed < 1000.0) {
+      while (!engine.isFinished) {
         delay(tickRealMs)
         val speed = _liveBattle.value.speedMultiplier.coerceIn(1, 4)
         engine.step(baseSimDelta * speed)
@@ -1274,6 +1357,7 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
             playerMaxHp = pSnap.maxHp.coerceAtLeast(1.0),
             playerBlock = pSnap.block,
             playerAilments = pSnap.ailments,
+            playerItemTemporaryBonusStats = engine.getTemporaryBonusStats(0),
             enemyHp = eSnap.hp,
             enemyMaxHp = eSnap.maxHp.coerceAtLeast(1.0),
             enemyBlock = eSnap.block,
@@ -1345,15 +1429,17 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
           if (owned == null) {
             null
           } else {
+            // Consumable and in-battle temporary buffs expire when this battle ends.
+            val withoutTemporary = owned.copy(temporaryBonusStats = emptyMap())
             val slotBonuses = result.permanentBonusesBySlot[idx]
             val slotAddedTypes = result.addedTypesBySlot[idx]
             if (slotBonuses.isNullOrEmpty() && slotAddedTypes.isNullOrEmpty()) {
-              owned
+              withoutTemporary
             } else {
-              val mergedBonuses = owned.permanentBonusStats.toMutableMap()
+              val mergedBonuses = withoutTemporary.permanentBonusStats.toMutableMap()
               slotBonuses?.forEach { (stat, value) -> mergedBonuses[stat] = value }
-              val mergedTypes = (owned.addedItemTypes + (slotAddedTypes ?: emptyList())).distinct()
-              owned.copy(
+              val mergedTypes = (withoutTemporary.addedItemTypes + (slotAddedTypes ?: emptyList())).distinct()
+              withoutTemporary.copy(
                 permanentBonusStats = mergedBonuses,
                 addedItemTypes = mergedTypes,
               )
@@ -1568,6 +1654,63 @@ class MainMenuViewModel(application: Application) : AndroidViewModel(application
 
   fun togglePerkPlaceholder(tileIndex: Int) {
     toggleTraitCandidate(tileIndex)
+  }
+
+  fun randomizeUnitTags() {
+    val allTags = UnitTag.entries.toList()
+    val count = kotlin.random.Random.nextInt(UnitTagCatalog.minTags, UnitTagCatalog.maxTags + 1)
+      .coerceAtMost(allTags.size)
+    val picked = allTags.shuffled().take(count).toSet()
+    _uiState.update { state ->
+      state.copy(
+        shopState = state.shopState.copy(selectedUnitTags = picked),
+      )
+    }
+  }
+
+  fun randomizeTraitCandidates() {
+    val picked = (0 until 20).shuffled().take(15)
+    _uiState.update { state ->
+      state.copy(
+        selectedPerkPlaceholders = picked,
+      )
+    }
+  }
+
+  fun openPerkModal() {
+    _uiState.update { state ->
+      state.copy(
+        shopState = state.shopState.copy(showPerkModal = true),
+        activePlaceholder = null,
+        selectedItemDetail = null,
+        showQuitConfirm = false,
+      )
+    }
+  }
+
+  fun closePerkModal() {
+    _uiState.update { state ->
+      state.copy(
+        shopState = state.shopState.copy(showPerkModal = false),
+      )
+    }
+  }
+
+  fun claimRandomPerk(perk: com.example.data.TowerPerk) {
+    _uiState.update { state ->
+      val shop = state.shopState
+      if (shop.activePerk != null) return@update state
+      state.copy(
+        shopState = shop.copy(
+          activePerk = perk,
+          towerHp = shop.towerHp + perk.bonusHp,
+          maxTowerHp = shop.maxTowerHp + perk.bonusHp,
+          gold = shop.gold + perk.bonusGold,
+          luckPercent = shop.luckPercent + perk.bonusLuckPercent,
+          statusBanner = "Perk Activated: ${perk.name}!",
+        ),
+      )
+    }
   }
 
   fun openPlaceholder(title: String, category: String, description: String) {
